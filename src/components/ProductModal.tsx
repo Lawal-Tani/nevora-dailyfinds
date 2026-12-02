@@ -1,0 +1,223 @@
+import React, { useEffect, useState } from 'react';
+import { Check, Gift, Heart, Truck, X } from 'lucide-react';
+import { Product, formatNaira } from '../data/products';
+
+interface ProductModalProps {
+  product: Product | null;
+  isSaved: boolean;
+  onClose: () => void;
+  onToggleSave: (productId: string) => void;
+  onAddToBag: (product: Product, variant: string, quantity: number) => void;
+}
+
+export const ProductModal: React.FC<ProductModalProps> = ({
+  product,
+  isSaved,
+  onClose,
+  onToggleSave,
+  onAddToBag,
+}) => {
+  const [selectedVariant, setSelectedVariant] = useState<string>('');
+  const [quantity, setQuantity] = useState(1);
+  const [justAdded, setJustAdded] = useState(false);
+
+  useEffect(() => {
+    if (product) {
+      setSelectedVariant(product.variants[0]);
+      setQuantity(1);
+      setJustAdded(false);
+    }
+  }, [product]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    if (product) {
+      document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', onKeyDown);
+    }
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [product, onClose]);
+
+  if (!product) return null;
+
+  const handleAdd = () => {
+    onAddToBag(product, selectedVariant || product.variants[0], quantity);
+    setJustAdded(true);
+    setTimeout(() => {
+      setJustAdded(false);
+      onClose();
+    }, 550);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/55 backdrop-blur-[2px] p-0 sm:p-6"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={product.name}
+    >
+      <div
+        className="relative w-full max-w-4xl max-h-[100vh] sm:max-h-[90vh] overflow-y-auto bg-alabaster grid grid-cols-1 md:grid-cols-12 border border-stone-200 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-4 right-4 z-10 p-2 bg-alabaster/90 text-obsidian hover:text-gold-600 transition-colors border border-stone-200/80"
+          aria-label="Close product view"
+        >
+          <X className="w-4 h-4 stroke-[1.5]" />
+        </button>
+
+        {/* Left: Editorial studio photography */}
+        <div className="md:col-span-6 bg-stone-100 aspect-[4/5] md:aspect-auto md:h-full relative overflow-hidden">
+          <img
+            src={product.image}
+            alt={product.name}
+            className="w-full h-full object-cover"
+          />
+          {product.tag && (
+            <span className="absolute top-5 left-5 bg-alabaster/95 px-3 py-1 text-[10px] uppercase tracking-[0.2em] text-obsidian">
+              {product.tag}
+            </span>
+          )}
+        </div>
+
+        {/* Right: Product curation & actions */}
+        <div className="md:col-span-6 p-7 sm:p-10 flex flex-col justify-between">
+          <div>
+            <p className="text-[10px] uppercase tracking-[0.22em] text-gold-600 font-medium">
+              {product.category}
+            </p>
+            <h2 className="mt-2 font-serif text-3xl sm:text-[2.15rem] font-normal text-obsidian leading-tight">
+              {product.name}
+            </h2>
+            <p className="mt-1 text-sm text-stone-500">{product.subtitle}</p>
+
+            <p className="mt-5 text-xl font-normal tracking-wide text-obsidian">
+              {formatNaira(product.price)}
+            </p>
+
+            <div className="mt-6 pt-6 border-t border-stone-200">
+              <p className="text-sm leading-relaxed text-stone-700">{product.description}</p>
+            </div>
+
+            {/* Variant Selection */}
+            <div className="mt-6">
+              <span className="block text-[10px] uppercase tracking-[0.2em] text-stone-500 mb-2.5">
+                Select Option
+              </span>
+              <div className="flex flex-wrap gap-2.5">
+                {product.variants.map((variant) => {
+                  const active = selectedVariant === variant;
+                  return (
+                    <button
+                      key={variant}
+                      type="button"
+                      onClick={() => setSelectedVariant(variant)}
+                      className={`px-4 py-2 text-xs tracking-wide transition-all border ${
+                        active
+                          ? 'border-obsidian bg-obsidian text-alabaster'
+                          : 'border-stone-300 bg-transparent text-stone-700 hover:border-obsidian'
+                      }`}
+                    >
+                      {variant}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Details & Dimensions */}
+            <div className="mt-7 pt-6 border-t border-stone-200 space-y-4">
+              <div>
+                <span className="block text-[10px] uppercase tracking-[0.2em] text-stone-500 mb-2">
+                  Details &amp; Craft
+                </span>
+                <ul className="space-y-1.5 text-xs text-stone-600">
+                  {product.details.map((item) => (
+                    <li key={item} className="flex items-start gap-2.5">
+                      <span className="mt-1.5 h-1 w-1 rounded-full bg-gold-500 shrink-0" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-2 text-xs text-stone-500">
+                <p>
+                  <span className="text-stone-800 font-medium">Dimensions:</span> {product.dimensions}
+                </p>
+                <div className="flex items-center gap-2 text-stone-600">
+                  <Truck className="w-3.5 h-3.5 text-gold-600 stroke-[1.5]" />
+                  <span>{product.dispatchNote}</span>
+                </div>
+                <div className="flex items-center gap-2 text-stone-600">
+                  <Gift className="w-3.5 h-3.5 text-gold-600 stroke-[1.5]" />
+                  <span>Complimentary satin-ribbon gift presentation available at checkout</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Actions */}
+          <div className="mt-8 pt-6 border-t border-stone-200 flex items-center gap-3">
+            <div className="flex items-center border border-stone-300 h-12">
+              <button
+                type="button"
+                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                className="px-3.5 h-full text-stone-700 hover:text-obsidian transition-colors"
+                aria-label="Decrease quantity"
+              >
+                −
+              </button>
+              <span className="w-8 text-center text-xs font-medium">{quantity}</span>
+              <button
+                type="button"
+                onClick={() => setQuantity((q) => q + 1)}
+                className="px-3.5 h-full text-stone-700 hover:text-obsidian transition-colors"
+                aria-label="Increase quantity"
+              >
+                +
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleAdd}
+              className="flex-1 h-12 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors duration-300 flex items-center justify-center gap-2"
+            >
+              {justAdded ? (
+                <>
+                  <Check className="w-4 h-4 stroke-[1.75]" />
+                  <span>Added to Bag</span>
+                </>
+              ) : (
+                <span>Add to Bag — {formatNaira(product.price * quantity)}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleSave(product.id)}
+              className={`h-12 w-12 flex items-center justify-center border transition-colors ${
+                isSaved
+                  ? 'border-gold-500 text-gold-600 bg-gold-100/40'
+                  : 'border-stone-300 text-stone-600 hover:border-obsidian hover:text-obsidian'
+              }`}
+              aria-label={isSaved ? 'Remove from saved' : 'Save piece'}
+            >
+              <Heart className={`w-4 h-4 stroke-[1.5] ${isSaved ? 'fill-gold-500 text-gold-500' : ''}`} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
