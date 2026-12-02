@@ -13,6 +13,8 @@ interface CartDrawerProps {
   items: CartItem[];
   giftWrap: boolean;
   giftNote: string;
+  checkingOut?: boolean;
+  checkoutError?: string | null;
   onClose: () => void;
   onUpdateQty: (productId: string, variant: string, delta: number) => void;
   onRemoveItem: (productId: string, variant: string) => void;
@@ -26,6 +28,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   items,
   giftWrap,
   giftNote,
+  checkingOut = false,
+  checkoutError = null,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -49,10 +53,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   if (!open) return null;
 
-  const subtotal = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const getItemUnitPrice = (item: CartItem) => {
+    const matched = item.product.variantDetails?.find((v) => v.title === item.variant);
+    return matched ? matched.price : item.product.price;
+  };
+
+  const getItemComparePrice = (item: CartItem) => {
+    const matched = item.product.variantDetails?.find((v) => v.title === item.variant);
+    return matched ? matched.compareAtPrice : item.product.compareAtPrice;
+  };
+
+  const subtotal = items.reduce((sum, item) => sum + getItemUnitPrice(item) * item.quantity, 0);
   const totalSavings = items.reduce((sum, item) => {
-    if (item.product.compareAtPrice && item.product.compareAtPrice > item.product.price) {
-      return sum + (item.product.compareAtPrice - item.product.price) * item.quantity;
+    const unit = getItemUnitPrice(item);
+    const compare = getItemComparePrice(item);
+    if (compare && compare > unit) {
+      return sum + (compare - unit) * item.quantity;
     }
     return sum;
   }, 0);
@@ -184,7 +200,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         </button>
                       </div>
                       <span className="text-sm text-obsidian">
-                        {formatNaira(item.product.price * item.quantity)}
+                        {formatNaira(getItemUnitPrice(item) * item.quantity)}
                       </span>
                     </div>
                   </div>
@@ -255,12 +271,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <p className="text-[11px] text-stone-500 mb-5">
               Lagos courier or studio collection selected at checkout.
             </p>
+            {checkoutError && (
+              <p className="text-xs text-red-700 mb-3">{checkoutError}</p>
+            )}
             <button
               type="button"
+              disabled={checkingOut}
               onClick={onProceedToCheckout}
-              className="w-full h-12 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors duration-300"
+              className="w-full h-12 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors duration-300 disabled:opacity-60"
             >
-              Proceed to Checkout
+              {checkingOut ? 'Preparing Secure Checkout…' : 'Proceed to Checkout'}
             </button>
           </div>
         )}

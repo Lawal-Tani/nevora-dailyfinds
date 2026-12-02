@@ -1,7 +1,16 @@
 export type Category = 'All' | 'Home Essentials' | 'Party Supplies' | 'Curated Gifts';
 
+export interface ProductVariant {
+  id: string;
+  title: string;
+  price: number;
+  compareAtPrice?: number;
+  availableForSale: boolean;
+}
+
 export interface Product {
   id: string;
+  handle?: string;
   name: string;
   subtitle: string;
   category: Exclude<Category, 'All'>;
@@ -12,6 +21,7 @@ export interface Product {
   inStock?: boolean;
   image: string;
   variants: string[];
+  variantDetails?: ProductVariant[];
   description: string;
   details: string[];
   dimensions: string;
@@ -20,7 +30,7 @@ export interface Product {
 }
 
 export const formatNaira = (amount: number): string => {
-  return `₦${amount.toLocaleString('en-NG')}`;
+  return `₦${Math.round(amount).toLocaleString('en-NG')}`;
 };
 
 export const getSavings = (product: Product): number => {

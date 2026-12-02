@@ -16,6 +16,11 @@ import {
   PRODUCTS,
   Product,
 } from './data/products';
+import {
+  createShopifyCheckoutUrl,
+  fetchShopifyProducts,
+  isShopifyConfigured,
+} from './lib/shopify';
 import { Header } from './components/Header';
 import { NevoraEmblem, NevoraLogo } from './components/NevoraLogo';
 import { ProductCard } from './components/ProductCard';
@@ -51,6 +56,7 @@ function useMidnightCountdown() {
 }
 
 export default function App() {
+  const [catalog, setCatalog] = useState<Product[]>(PRODUCTS);
   const [activeCategory, setActiveCategory] = useState<Category>('All');
   const [dealsOnly, setDealsOnly] = useState(false);
   const [priceBand, setPriceBand] = useState<PriceBand>('all');
@@ -59,6 +65,8 @@ export default function App() {
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [bagOpen, setBagOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkingOutShopify, setCheckingOutShopify] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [savedIds, setSavedIds] = useState<string[]>([]);
@@ -80,6 +88,23 @@ export default function App() {
 
   const countdown = useMidnightCountdown();
 
+  useEffect(() => {
+    if (!isShopifyConfigured()) return;
+    let active = true;
+    fetchShopifyProducts()
+      .then((liveProducts) => {
+        if (active && liveProducts.length > 0) {
+          setCatalog(liveProducts);
+        }
+      })
+      .catch(() => {
+        // Gracefully keep curated fallback catalog if Shopify fetch fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
@@ -92,20 +117,20 @@ export default function App() {
     [cartItems]
   );
 
-  const dailyDeals = useMemo(() => PRODUCTS.filter((p) => p.isDailyDeal), []);
+  const dailyDeals = useMemo(() => catalog.filter((p) => p.isDailyDeal), [catalog]);
 
   const categoryCounts = useMemo(() => {
-    const base = dealsOnly ? PRODUCTS.filter((p) => p.isDailyDeal) : PRODUCTS;
+    const base = dealsOnly ? catalog.filter((p) => p.isDailyDeal) : catalog;
     return {
       All: base.length,
       'Home Essentials': base.filter((p) => p.category === 'Home Essentials').length,
       'Party Supplies': base.filter((p) => p.category === 'Party Supplies').length,
       'Curated Gifts': base.filter((p) => p.category === 'Curated Gifts').length,
     };
-  }, [dealsOnly]);
+  }, [dealsOnly, catalog]);
 
   const visibleProducts = useMemo(() => {
-    let list = [...PRODUCTS];
+    let list = [...catalog];
 
     if (showingSavedOnly) {
       list = list.filter((p) => savedIds.includes(p.id));
@@ -135,7 +160,7 @@ export default function App() {
       list.sort((a, b) => a.name.localeCompare(b.name));
     }
     return list;
-  }, [activeCategory, dealsOnly, priceBand, sortBy, showingSavedOnly, savedIds]);
+  }, [catalog, activeCategory, dealsOnly, priceBand, sortBy, showingSavedOnly, savedIds]);
 
   const activeCollectionTitle = useMemo(() => {
     if (showingSavedOnly) return 'Saved Pieces';
@@ -153,6 +178,47 @@ export default function App() {
     setDealsOnly(false);
     setPriceBand('all');
     setShowingSavedOnly(false);
+  };
+
+  const handleProceedToCheckout = async () => {
+    setCheckoutError(null);
+    if (isShopifyConfigured()) {
+      const lines = cartItems
+        .map((item) => {
+          const matchedVariant = item.product.variantDetails?.find(
+            (v) => v.title === item.variant
+          );
+          const merchandiseId = matchedVariant?.id || item.product.variantDetails?.[0]?.id;
+          return merchandiseId ? { merchandiseId, quantity: item.quantity } : null;
+        })
+        .filter((l): l is { merchandiseId: string; quantity: number } => Boolean(l));
+
+      if (lines.length === cartItems.length && lines.length > 0) {
+        try {
+          setCheckingOutShopify(true);
+          const noteParts: string[] = [];
+          if (giftWrap) noteParts.push('Complimentary Signature Gift Wrapping Requested');
+          if (giftWrap && giftNote.trim()) noteParts.push(`Handwritten Card: ${giftNote.trim()}`);
+          const checkoutUrl = await createShopifyCheckoutUrl(
+            lines,
+            noteParts.length > 0 ? noteParts.join(' | ') : undefined
+          );
+          window.location.href = checkoutUrl;
+          return;
+        } catch (err) {
+          setCheckoutError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to connect to Shopify checkout. Please try again.'
+          );
+          setCheckingOutShopify(false);
+          return;
+        }
+      }
+    }
+
+    setBagOpen(false);
+    setCheckoutOpen(true);
   };
 
   const handleAddToBag = (product: Product, variant?: string, quantity = 1) => {
@@ -614,7 +680,7 @@ export default function App() {
                             </span>
                             <span>Full Catalog</span>
                           </span>
-                          <span className="text-stone-400">({PRODUCTS.length})</span>
+                          <span className="text-stone-400">({catalog.length})</span>
                         </button>
                       </li>
                     </ul>
@@ -1065,15 +1131,17 @@ export default function App() {
         items={cartItems}
         giftWrap={giftWrap}
         giftNote={giftNote}
-        onClose={() => setBagOpen(false)}
+        checkingOut={checkingOutShopify}
+        checkoutError={checkoutError}
+        onClose={() => {
+          setCheckoutError(null);
+          setBagOpen(false);
+        }}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
         onToggleGiftWrap={setGiftWrap}
         onChangeGiftNote={setGiftNote}
-        onProceedToCheckout={() => {
-          setBagOpen(false);
-          setCheckoutOpen(true);
-        }}
+        onProceedToCheckout={handleProceedToCheckout}
       />
 
       <CheckoutModal
@@ -1091,7 +1159,7 @@ export default function App() {
       <SearchOverlay
         open={searchOpen}
         query={searchQuery}
-        products={PRODUCTS}
+        products={catalog}
         onChangeQuery={setSearchQuery}
         onClose={() => setSearchOpen(false)}
         onSelectProduct={(p) => setSelectedProduct(p)}

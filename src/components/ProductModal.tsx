@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Gift, Heart, Tag, Truck, X } from 'lucide-react';
-import { Product, formatNaira, getSavings, getSavingsPercent } from '../data/products';
+import { Product, formatNaira } from '../data/products';
 
 interface ProductModalProps {
   product: Product | null;
@@ -45,7 +45,13 @@ export const ProductModal: React.FC<ProductModalProps> = ({
 
   if (!product) return null;
 
+  const activeVariantObj = product.variantDetails?.find((v) => v.title === selectedVariant);
+  const unitPrice = activeVariantObj ? activeVariantObj.price : product.price;
+  const unitCompareAt = activeVariantObj ? activeVariantObj.compareAtPrice : product.compareAtPrice;
+  const variantAvailable = activeVariantObj ? activeVariantObj.availableForSale : product.inStock !== false;
+
   const handleAdd = () => {
+    if (!variantAvailable) return;
     onAddToBag(product, selectedVariant || product.variants[0], quantity);
     setJustAdded(true);
     setTimeout(() => {
@@ -107,15 +113,16 @@ export const ProductModal: React.FC<ProductModalProps> = ({
 
             <div className="mt-5 flex items-baseline gap-3 flex-wrap">
               <p className="text-xl font-medium tracking-wide text-obsidian">
-                {formatNaira(product.price)}
+                {formatNaira(unitPrice)}
               </p>
-              {product.compareAtPrice && product.compareAtPrice > product.price && (
+              {unitCompareAt && unitCompareAt > unitPrice && (
                 <>
                   <span className="text-sm text-stone-400 line-through">
-                    {formatNaira(product.compareAtPrice)}
+                    {formatNaira(unitCompareAt)}
                   </span>
                   <span className="text-[10px] uppercase tracking-[0.16em] text-gold-600 font-medium">
-                    Save {formatNaira(getSavings(product))} ({getSavingsPercent(product)}%)
+                    Save {formatNaira(unitCompareAt - unitPrice)} (
+                    {Math.round(((unitCompareAt - unitPrice) / unitCompareAt) * 100)}%)
                   </span>
                 </>
               )}
@@ -207,16 +214,23 @@ export const ProductModal: React.FC<ProductModalProps> = ({
 
             <button
               type="button"
+              disabled={!variantAvailable}
               onClick={handleAdd}
-              className="flex-1 h-12 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors duration-300 flex items-center justify-center gap-2"
+              className={`flex-1 h-12 text-[11px] uppercase tracking-[0.22em] transition-colors duration-300 flex items-center justify-center gap-2 ${
+                variantAvailable
+                  ? 'bg-obsidian text-alabaster hover:bg-gold-600'
+                  : 'bg-stone-200 text-stone-500 cursor-not-allowed'
+              }`}
             >
-              {justAdded ? (
+              {!variantAvailable ? (
+                <span>Currently Sold Out</span>
+              ) : justAdded ? (
                 <>
                   <Check className="w-4 h-4 stroke-[1.75]" />
                   <span>Added to Bag</span>
                 </>
               ) : (
-                <span>Add to Bag — {formatNaira(product.price * quantity)}</span>
+                <span>Add to Bag — {formatNaira(unitPrice * quantity)}</span>
               )}
             </button>
 
