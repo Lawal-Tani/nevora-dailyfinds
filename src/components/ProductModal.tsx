@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Gift, Heart, Truck, X } from 'lucide-react';
-import { Product, formatNaira } from '../data/products';
+import { Check, Gift, Heart, Tag, Truck, X } from 'lucide-react';
+import { Product, formatNaira, getSavings, getSavingsPercent } from '../data/products';
 
 interface ProductModalProps {
   product: Product | null;
@@ -82,11 +82,16 @@ export const ProductModal: React.FC<ProductModalProps> = ({
             alt={product.name}
             className="w-full h-full object-cover"
           />
-          {product.tag && (
-            <span className="absolute top-5 left-5 bg-alabaster/95 px-3 py-1 text-[10px] uppercase tracking-[0.2em] text-obsidian">
+          {product.isDailyDeal ? (
+            <span className="absolute bottom-5 left-5 bg-alabaster/95 border border-obsidian/80 px-3 py-1 text-[10px] uppercase tracking-[0.2em] text-obsidian inline-flex items-center gap-1.5">
+              <Tag className="w-3 h-3 text-gold-600 stroke-[1.75]" />
+              {product.dealLabel || 'NEVORA DAILY DEAL'}
+            </span>
+          ) : product.tag ? (
+            <span className="absolute bottom-5 left-5 bg-alabaster/95 px-3 py-1 text-[10px] uppercase tracking-[0.2em] text-obsidian">
               {product.tag}
             </span>
-          )}
+          ) : null}
         </div>
 
         {/* Right: Product curation & actions */}
@@ -100,9 +105,21 @@ export const ProductModal: React.FC<ProductModalProps> = ({
             </h2>
             <p className="mt-1 text-sm text-stone-500">{product.subtitle}</p>
 
-            <p className="mt-5 text-xl font-normal tracking-wide text-obsidian">
-              {formatNaira(product.price)}
-            </p>
+            <div className="mt-5 flex items-baseline gap-3 flex-wrap">
+              <p className="text-xl font-medium tracking-wide text-obsidian">
+                {formatNaira(product.price)}
+              </p>
+              {product.compareAtPrice && product.compareAtPrice > product.price && (
+                <>
+                  <span className="text-sm text-stone-400 line-through">
+                    {formatNaira(product.compareAtPrice)}
+                  </span>
+                  <span className="text-[10px] uppercase tracking-[0.16em] text-gold-600 font-medium">
+                    Save {formatNaira(getSavings(product))} ({getSavingsPercent(product)}%)
+                  </span>
+                </>
+              )}
+            </div>
 
             <div className="mt-6 pt-6 border-t border-stone-200">
               <p className="text-sm leading-relaxed text-stone-700">{product.description}</p>

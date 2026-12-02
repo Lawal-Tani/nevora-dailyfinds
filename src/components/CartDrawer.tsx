@@ -50,6 +50,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   if (!open) return null;
 
   const subtotal = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const totalSavings = items.reduce((sum, item) => {
+    if (item.product.compareAtPrice && item.product.compareAtPrice > item.product.price) {
+      return sum + (item.product.compareAtPrice - item.product.price) * item.quantity;
+    }
+    return sum;
+  }, 0);
   const remainingForFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD - subtotal);
   const progressPct = Math.min(100, (subtotal / FREE_DELIVERY_THRESHOLD) * 100);
 
@@ -236,6 +242,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         {/* Footer */}
         {items.length > 0 && (
           <div className="p-6 border-t border-stone-200 bg-porcelain">
+            {totalSavings > 0 && (
+              <div className="flex items-center justify-between text-xs mb-2 text-gold-600">
+                <span>Daily Deal Savings</span>
+                <span className="font-medium">−{formatNaira(totalSavings)}</span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-sm mb-1.5">
               <span className="text-stone-600">Subtotal</span>
               <span className="font-medium text-obsidian text-base">{formatNaira(subtotal)}</span>

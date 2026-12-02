@@ -6,6 +6,10 @@ export interface Product {
   subtitle: string;
   category: Exclude<Category, 'All'>;
   price: number;
+  compareAtPrice?: number;
+  isDailyDeal?: boolean;
+  dealLabel?: string;
+  inStock?: boolean;
   image: string;
   variants: string[];
   description: string;
@@ -19,13 +23,27 @@ export const formatNaira = (amount: number): string => {
   return `₦${amount.toLocaleString('en-NG')}`;
 };
 
+export const getSavings = (product: Product): number => {
+  if (!product.compareAtPrice || product.compareAtPrice <= product.price) return 0;
+  return product.compareAtPrice - product.price;
+};
+
+export const getSavingsPercent = (product: Product): number => {
+  if (!product.compareAtPrice || product.compareAtPrice <= product.price) return 0;
+  return Math.round(((product.compareAtPrice - product.price) / product.compareAtPrice) * 100);
+};
+
 export const PRODUCTS: Product[] = [
   {
     id: 'solis-woodwick-candle',
     name: 'Solis Wood-Wick Soy Candle',
     subtitle: 'Cedarwood, White Fig & Warm Amber',
     category: 'Home Essentials',
-    price: 28500,
+    price: 24500,
+    compareAtPrice: 31000,
+    isDailyDeal: true,
+    dealLabel: 'NEVORA DAILY DEAL',
+    inStock: true,
     image: '/images/prod-candle.jpg',
     variants: ['280g Vessel', '520g Double Wick'],
     description:
@@ -40,29 +58,15 @@ export const PRODUCTS: Product[] = [
     tag: 'Bestseller',
   },
   {
-    id: 'kora-stoneware-vase',
-    name: 'Kora Sculptural Pebble Vase',
-    subtitle: 'Hand-Textured Speckled Stoneware',
-    category: 'Home Essentials',
-    price: 44000,
-    image: '/images/prod-vase.jpg',
-    variants: ['Speckled Sand (24cm)', 'Warm Alabaster (30cm)'],
-    description:
-      'An architectural open-centre ceramic vessel finished in a softly dimpled speckled stone glaze. Holds a single sculptural stem or stands quietly on its own in natural daylight.',
-    details: [
-      'Kiln-fired high-density speckled stoneware',
-      'Hand-pressed organic dimpled surface texture',
-      'Watertight glazed interior for fresh or dried botanicals',
-    ],
-    dimensions: '22 cm W × 24 cm H',
-    dispatchNote: 'Protective double-boxed Lagos & nationwide dispatch',
-  },
-  {
     id: 'aurelia-crystal-flutes',
     name: 'Aurelia Crystal Celebration Flutes',
     subtitle: 'Set of Four · Hand-Blown Stemware',
     category: 'Party Supplies',
-    price: 68000,
+    price: 56000,
+    compareAtPrice: 68000,
+    isDailyDeal: true,
+    dealLabel: 'NEVORA DAILY DEAL',
+    inStock: true,
     image: '/images/prod-coupes.jpg',
     variants: ['Set of 4', 'Host Set of 6'],
     description:
@@ -77,29 +81,15 @@ export const PRODUCTS: Product[] = [
     tag: 'Signature Edit',
   },
   {
-    id: 'maris-tiered-server',
-    name: 'Maris Tiered Hosting Stand',
-    subtitle: 'Turned Timber & Matte Iron Three-Tier',
-    category: 'Party Supplies',
-    price: 74000,
-    image: '/images/prod-tray.jpg',
-    variants: ['Three-Tier Arch', 'Two-Tier Counter Stand'],
-    description:
-      'A gallery-inspired serving stand pairing slender hand-welded iron framing with warm oiled timber platters. Built for pastry spreads, grazing tables, and effortless weekend entertaining.',
-    details: [
-      'Powder-coated matte charcoal iron arch frame',
-      'Removable solid acacia & ceramic serving tiers',
-      'Wipes clean effortlessly after gatherings',
-    ],
-    dimensions: '32 cm W × 48 cm H',
-    dispatchNote: 'Available for private dinner & event styling orders',
-  },
-  {
     id: 'vesper-sanctuary-set',
     name: 'Vesper Sanctuary Spa Gift Set',
     subtitle: 'Votive Candle, Mineral Bath Salts & Stone Tray',
     category: 'Curated Gifts',
-    price: 54000,
+    price: 44500,
+    compareAtPrice: 54000,
+    isDailyDeal: true,
+    dealLabel: 'NEVORA DAILY DEAL',
+    inStock: true,
     image: '/images/prod-diffuser.jpg',
     variants: ['White Tea & Orchid', 'Eucalyptus & Sea Salt'],
     description:
@@ -114,31 +104,36 @@ export const PRODUCTS: Product[] = [
     tag: 'Thoughtful Gift',
   },
   {
-    id: 'celeste-crackle-tureen',
-    name: 'Céleste Crackle-Glaze Tureen',
-    subtitle: 'Heirloom Ivory Ceramic Serving Dish',
-    category: 'Party Supplies',
-    price: 62000,
-    image: '/images/prod-napkins.jpg',
-    variants: ['Ivory Crackle (2.4L)', 'Pair of Side Bowls'],
+    id: 'kora-stoneware-vase',
+    name: 'Kora Sculptural Pebble Vase',
+    subtitle: 'Hand-Textured Speckled Stoneware',
+    category: 'Home Essentials',
+    price: 44000,
+    inStock: true,
+    image: '/images/prod-vase.jpg',
+    variants: ['Speckled Sand (24cm)', 'Warm Alabaster (30cm)'],
     description:
-      'A timeless footed porcelain serving tureen distinguished by its delicate antique crackle glaze, sculptural handles, and fitted lid that keeps shared courses warm at the center of the table.',
+      'An architectural open-centre ceramic vessel finished in a softly dimpled speckled stone glaze. Holds a single sculptural stem or stands quietly on its own in natural daylight.',
     details: [
-      'Fine glazed stoneware with subtle artisan crackle finish',
-      'Fitted dome lid with ladle notch and sculpted finial',
-      'Footed pedestal base for balanced table presence',
+      'Kiln-fired high-density speckled stoneware',
+      'Hand-pressed organic dimpled surface texture',
+      'Watertight glazed interior for fresh or dried botanicals',
     ],
-    dimensions: '30 cm W × 19 cm H · 2.4 L capacity',
-    dispatchNote: 'Protective double-boxed courier delivery across Nigeria',
+    dimensions: '22 cm W × 24 cm H',
+    dispatchNote: 'Protective double-boxed Lagos & nationwide dispatch',
   },
   {
     id: 'kuro-stoneware-teapot',
     name: 'Kuro Matte Stoneware Teapot',
     subtitle: 'Charcoal Glaze with Warm Terracotta Rim',
     category: 'Home Essentials',
-    price: 38500,
+    price: 31500,
+    compareAtPrice: 38500,
+    isDailyDeal: true,
+    dealLabel: 'LIMITED OFFER',
+    inStock: true,
     image: '/images/prod-carafe.jpg',
-    variants: ['900ml Teapot', 'Teapot + Two Cups'],
+    variants: ['900ml Teapot'],
     description:
       'Wheel-thrown stoneware finished in velvety matte obsidian charcoal with a restrained warm terracotta collar. Retains heat gracefully for slow morning infusions and afternoon hosting.',
     details: [
@@ -150,11 +145,53 @@ export const PRODUCTS: Product[] = [
     dispatchNote: 'In stock · Dispatches within 24 hours in Lagos',
   },
   {
+    id: 'maris-tiered-server',
+    name: 'Maris Tiered Hosting Stand',
+    subtitle: 'Turned Timber & Matte Iron Three-Tier',
+    category: 'Party Supplies',
+    price: 74000,
+    inStock: true,
+    image: '/images/prod-tray.jpg',
+    variants: ['Three-Tier Arch', 'Two-Tier Counter Stand'],
+    description:
+      'A gallery-inspired serving stand pairing slender hand-welded iron framing with warm oiled timber platters. Built for pastry spreads, grazing tables, and effortless weekend entertaining.',
+    details: [
+      'Powder-coated matte charcoal iron arch frame',
+      'Removable solid acacia & ceramic serving tiers',
+      'Wipes clean effortlessly after gatherings',
+    ],
+    dimensions: '32 cm W × 48 cm H',
+    dispatchNote: 'Available for private dinner & event styling orders',
+  },
+  {
+    id: 'celeste-crackle-tureen',
+    name: 'Céleste Crackle-Glaze Tureen',
+    subtitle: 'Heirloom Ivory Ceramic Serving Dish',
+    category: 'Party Supplies',
+    price: 62000,
+    inStock: true,
+    image: '/images/prod-napkins.jpg',
+    variants: ['Ivory Crackle (2.4L)'],
+    description:
+      'A timeless footed porcelain serving tureen distinguished by its delicate antique crackle glaze, sculptural handles, and fitted lid that keeps shared courses warm at the center of the table.',
+    details: [
+      'Fine glazed stoneware with subtle artisan crackle finish',
+      'Fitted dome lid with ladle notch and sculpted finial',
+      'Footed pedestal base for balanced table presence',
+    ],
+    dimensions: '30 cm W × 19 cm H · 2.4 L capacity',
+    dispatchNote: 'Protective double-boxed courier delivery across Nigeria',
+  },
+  {
     id: 'nevora-housewarming-edit',
     name: 'The Artisan Tableware Gift Edit',
     subtitle: 'Curated 6-Piece Matte Stoneware Hamper',
     category: 'Curated Gifts',
-    price: 96000,
+    price: 82000,
+    compareAtPrice: 96000,
+    isDailyDeal: true,
+    dealLabel: 'NEVORA DAILY DEAL',
+    inStock: true,
     image: '/images/prod-hamper.jpg',
     variants: ['Warm Chalk & Sand', 'All-Ivory Minimal'],
     description:

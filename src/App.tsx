@@ -1,26 +1,59 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Check, Heart, Instagram, MapPin, Plus } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  Clock,
+  Instagram,
+  MapPin,
+  Minus,
+  Plus,
+  SlidersHorizontal,
+} from 'lucide-react';
 import {
   CURATED_WORLDS,
   Category,
   PRODUCTS,
   Product,
-  formatNaira,
 } from './data/products';
 import { Header } from './components/Header';
 import { NevoraEmblem, NevoraLogo } from './components/NevoraLogo';
+import { ProductCard } from './components/ProductCard';
 import { ProductModal } from './components/ProductModal';
 import { CartDrawer, CartItem } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
 import { SearchOverlay } from './components/SearchOverlay';
 import { BespokeModal } from './components/BespokeModal';
 
-type SortOption = 'featured' | 'price-asc' | 'price-desc';
+type SortOption = 'featured' | 'deals-first' | 'price-asc' | 'price-desc' | 'alpha-asc';
+type PriceBand = 'all' | 'under-40' | '40-70' | 'over-70';
 
 const CATEGORIES: Category[] = ['All', 'Home Essentials', 'Party Supplies', 'Curated Gifts'];
 
+function useMidnightCountdown() {
+  const getTimeLeft = () => {
+    const now = new Date();
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    const diff = Math.max(0, Math.floor((midnight.getTime() - now.getTime()) / 1000));
+    const hrs = String(Math.floor(diff / 3600)).padStart(2, '0');
+    const mins = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
+    const secs = String(diff % 60).padStart(2, '0');
+    return `${hrs}h : ${mins}m : ${secs}s`;
+  };
+
+  const [timeLeft, setTimeLeft] = useState(getTimeLeft);
+  useEffect(() => {
+    const id = setInterval(() => setTimeLeft(getTimeLeft()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return timeLeft;
+}
+
 export default function App() {
   const [activeCategory, setActiveCategory] = useState<Category>('All');
+  const [dealsOnly, setDealsOnly] = useState(false);
+  const [priceBand, setPriceBand] = useState<PriceBand>('all');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
@@ -36,6 +69,16 @@ export default function App() {
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterJoined, setNewsletterJoined] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  // Accordion state for the clean left Filter By sidebar
+  const [openFacets, setOpenFacets] = useState({
+    category: true,
+    offers: true,
+    price: false,
+  });
+
+  const countdown = useMidnightCountdown();
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -49,21 +92,68 @@ export default function App() {
     [cartItems]
   );
 
+  const dailyDeals = useMemo(() => PRODUCTS.filter((p) => p.isDailyDeal), []);
+
+  const categoryCounts = useMemo(() => {
+    const base = dealsOnly ? PRODUCTS.filter((p) => p.isDailyDeal) : PRODUCTS;
+    return {
+      All: base.length,
+      'Home Essentials': base.filter((p) => p.category === 'Home Essentials').length,
+      'Party Supplies': base.filter((p) => p.category === 'Party Supplies').length,
+      'Curated Gifts': base.filter((p) => p.category === 'Curated Gifts').length,
+    };
+  }, [dealsOnly]);
+
   const visibleProducts = useMemo(() => {
     let list = [...PRODUCTS];
+
     if (showingSavedOnly) {
       list = list.filter((p) => savedIds.includes(p.id));
-    } else if (activeCategory !== 'All') {
-      list = list.filter((p) => p.category === activeCategory);
+    } else {
+      if (dealsOnly) {
+        list = list.filter((p) => p.isDailyDeal);
+      }
+      if (activeCategory !== 'All') {
+        list = list.filter((p) => p.category === activeCategory);
+      }
+      if (priceBand === 'under-40') {
+        list = list.filter((p) => p.price < 40000);
+      } else if (priceBand === '40-70') {
+        list = list.filter((p) => p.price >= 40000 && p.price <= 70000);
+      } else if (priceBand === 'over-70') {
+        list = list.filter((p) => p.price > 70000);
+      }
     }
 
-    if (sortBy === 'price-asc') {
+    if (sortBy === 'deals-first') {
+      list.sort((a, b) => Number(Boolean(b.isDailyDeal)) - Number(Boolean(a.isDailyDeal)));
+    } else if (sortBy === 'price-asc') {
       list.sort((a, b) => a.price - b.price);
     } else if (sortBy === 'price-desc') {
       list.sort((a, b) => b.price - a.price);
+    } else if (sortBy === 'alpha-asc') {
+      list.sort((a, b) => a.name.localeCompare(b.name));
     }
     return list;
-  }, [activeCategory, sortBy, showingSavedOnly, savedIds]);
+  }, [activeCategory, dealsOnly, priceBand, sortBy, showingSavedOnly, savedIds]);
+
+  const activeCollectionTitle = useMemo(() => {
+    if (showingSavedOnly) return 'Saved Pieces';
+    if (dealsOnly && activeCategory === 'All') return 'Daily Deals & Offers';
+    if (dealsOnly) return `Daily Deals — ${activeCategory}`;
+    if (activeCategory === 'All') return 'All Curated Finds';
+    return activeCategory;
+  }, [showingSavedOnly, dealsOnly, activeCategory]);
+
+  const hasActiveFilters =
+    dealsOnly || activeCategory !== 'All' || priceBand !== 'all' || showingSavedOnly;
+
+  const clearAllFilters = () => {
+    setActiveCategory('All');
+    setDealsOnly(false);
+    setPriceBand('all');
+    setShowingSavedOnly(false);
+  };
 
   const handleAddToBag = (product: Product, variant?: string, quantity = 1) => {
     const chosenVariant = variant || product.variants[0];
@@ -107,7 +197,17 @@ export default function App() {
 
   const handleSelectWorld = (cat: Category) => {
     setShowingSavedOnly(false);
+    setDealsOnly(false);
     setActiveCategory(cat);
+    const el = document.getElementById('shop-edit');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleJumpToDailyDeals = () => {
+    setShowingSavedOnly(false);
+    setActiveCategory('All');
+    setPriceBand('all');
+    setDealsOnly(true);
     const el = document.getElementById('shop-edit');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -125,9 +225,17 @@ export default function App() {
         bagCount={bagCount}
         savedCount={savedIds.length}
         activeCategory={activeCategory}
+        dealsOnly={dealsOnly}
         onSelectCategory={(cat) => {
           setShowingSavedOnly(false);
+          setDealsOnly(false);
           setActiveCategory(cat);
+        }}
+        onSelectDeals={() => {
+          setShowingSavedOnly(false);
+          setActiveCategory('All');
+          setPriceBand('all');
+          setDealsOnly(true);
         }}
         onOpenBag={() => setBagOpen(true)}
         onOpenSearch={() => setSearchOpen(true)}
@@ -147,51 +255,51 @@ export default function App() {
         <section className="border-b border-stone-200/80">
           <div className="mx-auto max-w-[1380px] grid grid-cols-1 lg:grid-cols-12">
             {/* Left Copy Column */}
-            <div className="lg:col-span-5 px-6 sm:px-10 lg:px-12 py-16 sm:py-24 lg:py-28 flex flex-col justify-between lg:border-r border-stone-200/80">
+            <div className="lg:col-span-5 px-6 sm:px-10 lg:px-12 py-14 sm:py-20 lg:py-24 flex flex-col justify-between lg:border-r border-stone-200/80">
               <div>
                 <p className="text-[10px] uppercase tracking-[0.26em] text-gold-600 font-medium">
-                  Lagos, Nigeria · Curated Living
+                  Lagos, Nigeria · Curated Daily Finds
                 </p>
 
-                <h1 className="mt-6 font-serif text-[2.85rem] sm:text-[3.75rem] lg:text-[4.15rem] font-light leading-[1.06] tracking-[-0.01em] text-obsidian">
+                <h1 className="mt-5 font-serif text-[2.75rem] sm:text-[3.6rem] lg:text-[4rem] font-light leading-[1.06] tracking-[-0.01em] text-obsidian">
                   Beautiful things,
                   <br />
                   <span className="italic font-light text-stone-800">thoughtfully selected.</span>
                 </h1>
 
-                <p className="mt-7 text-sm sm:text-[15px] leading-[1.75] text-stone-600 max-w-md font-light">
-                  Curated finds for everyday living — tactile home essentials, considered party
-                  tableware, and ready-to-present gifts prepared with quiet attention to detail.
+                <p className="mt-6 text-sm sm:text-[15px] leading-[1.75] text-stone-600 max-w-md font-light">
+                  Curated finds for everyday living — home essentials, considered party pieces,
+                  ready-to-present gifts, and rotating daily deals from Lagos.
                 </p>
 
-                <div className="mt-10 flex flex-wrap items-center gap-6">
+                <div className="mt-9 flex flex-wrap items-center gap-6">
                   <button
                     type="button"
-                    onClick={() => handleSelectWorld('All')}
+                    onClick={handleJumpToDailyDeals}
                     className="px-8 py-4 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors duration-300"
                   >
-                    Explore the Edit
+                    Shop Daily Deals
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleSelectWorld('Curated Gifts')}
+                    onClick={() => handleSelectWorld('All')}
                     className="editorial-link text-[11px] uppercase tracking-[0.2em] text-obsidian pb-0.5 gap-2"
                   >
-                    <span>Curated Gifts</span>
+                    <span>Browse All Finds</span>
                     <ArrowRight className="w-3.5 h-3.5 stroke-[1.5]" />
                   </button>
                 </div>
               </div>
 
               {/* Quiet Editorial Footnote */}
-              <div className="mt-14 pt-7 border-t border-stone-200/80 grid grid-cols-3 gap-4 text-[10px] uppercase tracking-[0.18em] text-stone-500">
+              <div className="mt-12 pt-6 border-t border-stone-200/80 grid grid-cols-3 gap-4 text-[10px] uppercase tracking-[0.18em] text-stone-500">
                 <div>
                   <span className="block text-gold-600 mb-1">01</span>
-                  Home Essentials
+                  Daily Deals
                 </div>
                 <div>
                   <span className="block text-gold-600 mb-1">02</span>
-                  Party &amp; Hosting
+                  Home &amp; Party
                 </div>
                 <div>
                   <span className="block text-gold-600 mb-1">03</span>
@@ -201,7 +309,7 @@ export default function App() {
             </div>
 
             {/* Right Editorial Photography Column */}
-            <div className="lg:col-span-7 relative bg-stone-100 min-h-[420px] sm:min-h-[540px] lg:min-h-[680px] overflow-hidden">
+            <div className="lg:col-span-7 relative bg-stone-100 min-h-[380px] sm:min-h-[480px] lg:min-h-[600px] overflow-hidden">
               <img
                 src="/images/hero-editorial.jpg"
                 alt="Sunlit travertine console styled with Nevora matte alabaster ceramic vase, brushed brass taper holders, and fluted crystal glass carafe"
@@ -225,16 +333,405 @@ export default function App() {
         </section>
 
         {/* ============================================================
+            TODAY'S DAILY DEALS — Dedicated Discounted Spotlight
+        ============================================================ */}
+        <section id="daily-deals" className="bg-porcelain py-16 sm:py-22 border-b border-stone-200/90">
+          <div className="mx-auto max-w-[1380px] px-6 sm:px-10 lg:px-12">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-stone-200">
+              <div>
+                <div className="inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.24em] text-gold-600 font-medium">
+                  <span className="h-1.5 w-1.5 rounded-full bg-gold-500" />
+                  <span>Limited-Time Offers · Updated Daily</span>
+                </div>
+                <h2 className="mt-2.5 font-serif italic text-3xl sm:text-5xl font-normal text-obsidian">
+                  Today&apos;s Daily Deals
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-6">
+                <div className="inline-flex items-center gap-2.5 px-4 py-2 bg-alabaster border border-stone-200 text-xs text-stone-700">
+                  <Clock className="w-3.5 h-3.5 text-gold-600 stroke-[1.5]" />
+                  <span className="text-[10px] uppercase tracking-[0.18em] text-stone-500">
+                    Refreshes in
+                  </span>
+                  <span className="font-medium tabular-nums text-obsidian">{countdown}</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleJumpToDailyDeals}
+                  className="editorial-link text-[11px] uppercase tracking-[0.2em] text-obsidian pb-0.5 gap-1.5"
+                >
+                  <span>View All {dailyDeals.length} Deals</span>
+                  <ArrowRight className="w-3.5 h-3.5 stroke-[1.5]" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-7 gap-y-12">
+              {dailyDeals.slice(0, 4).map((product) => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  isSaved={savedIds.includes(product.id)}
+                  onInspect={(p) => setSelectedProduct(p)}
+                  onToggleSave={handleToggleSave}
+                  onQuickAdd={(p) => handleAddToBag(p)}
+                />
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ============================================================
+            COLLECTION & DEALS EXPLORER — Clean Dang-Style Simplicity
+            (Editorial Banner + Breadcrumb/Sort + Filter By Sidebar + 3-Col Grid)
+        ============================================================ */}
+        <section id="shop-edit" className="scroll-mt-24 bg-alabaster border-b border-stone-200/80">
+          {/* Editorial Collection Header Band */}
+          <div className="bg-stone-100/80 border-b border-stone-200/80 py-12 sm:py-16">
+            <div className="mx-auto max-w-[1380px] px-6 sm:px-10 lg:px-12 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.24em] text-gold-600">
+                  NEVORA Online Boutique
+                </p>
+                <h2 className="mt-2 font-serif italic text-3xl sm:text-5xl font-normal text-obsidian">
+                  {activeCollectionTitle}
+                </h2>
+              </div>
+              <p className="text-xs text-stone-500 tracking-wide">
+                Showing {visibleProducts.length}{' '}
+                {visibleProducts.length === 1 ? 'curated piece' : 'curated pieces'}
+              </p>
+            </div>
+          </div>
+
+          {/* Breadcrumb & Sort Bar */}
+          <div className="border-b border-stone-200/90 bg-porcelain">
+            <div className="mx-auto max-w-[1380px] px-6 sm:px-10 lg:px-12 py-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-2 text-xs text-stone-500">
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="hover:text-obsidian transition-colors"
+                >
+                  Home
+                </button>
+                <span className="text-stone-300">/</span>
+                <span className="text-obsidian font-medium">{activeCollectionTitle}</span>
+              </div>
+
+              <div className="flex items-center gap-3">
+                {/* Mobile Filter Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setMobileFiltersOpen((v) => !v)}
+                  className="lg:hidden inline-flex items-center gap-2 px-4 py-2 border border-stone-300 text-[10px] uppercase tracking-[0.18em] text-obsidian"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 stroke-[1.5]" />
+                  <span>Filter</span>
+                </button>
+
+                {/* Refined Sort Selector */}
+                <div className="relative inline-flex items-center">
+                  <label htmlFor="sort-select" className="sr-only">
+                    Sort by
+                  </label>
+                  <select
+                    id="sort-select"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    className="bg-obsidian text-alabaster px-4 py-2.5 text-[10px] uppercase tracking-[0.2em] cursor-pointer focus:outline-none hover:bg-gold-600 transition-colors"
+                  >
+                    <option value="featured">Sort By: Featured</option>
+                    <option value="deals-first">Sort By: Daily Deals First</option>
+                    <option value="price-asc">Price: Low to High</option>
+                    <option value="price-desc">Price: High to Low</option>
+                    <option value="alpha-asc">Alphabetically: A–Z</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Main 2-Column Sidebar + 3-Column Product Grid */}
+          <div className="mx-auto max-w-[1380px] px-6 sm:px-10 lg:px-12">
+            <div className="grid grid-cols-1 lg:grid-cols-12">
+              {/* Left Sidebar: Filter By */}
+              <aside
+                className={`lg:col-span-3 lg:pr-8 lg:border-r border-stone-200/90 py-8 lg:py-12 ${
+                  mobileFiltersOpen ? 'block border-b border-stone-200' : 'hidden lg:block'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-5">
+                  <h3 className="font-serif text-xl text-obsidian">Filter By:</h3>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="text-[10px] uppercase tracking-[0.18em] text-gold-600 hover:text-obsidian underline underline-offset-4"
+                    >
+                      Reset All
+                    </button>
+                  )}
+                </div>
+
+                {/* Facet 1: Product Type / Category */}
+                <div className="border-b border-stone-200 pb-5 mb-5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenFacets((f) => ({ ...f, category: !f.category }))
+                    }
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 text-[10px] uppercase tracking-[0.2em] font-medium transition-colors ${
+                      openFacets.category
+                        ? 'bg-obsidian text-gold-200'
+                        : 'bg-transparent text-obsidian hover:bg-stone-100'
+                    }`}
+                  >
+                    <span>Product Type</span>
+                    {openFacets.category ? (
+                      <Minus className="w-3.5 h-3.5" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  {openFacets.category && (
+                    <ul className="mt-4 space-y-2.5 px-1 text-xs">
+                      {CATEGORIES.map((cat) => {
+                        const active = !showingSavedOnly && activeCategory === cat;
+                        return (
+                          <li key={cat}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowingSavedOnly(false);
+                                setActiveCategory(cat);
+                              }}
+                              className={`w-full flex items-center justify-between py-1 text-left transition-colors ${
+                                active
+                                  ? 'text-obsidian font-medium'
+                                  : 'text-stone-600 hover:text-obsidian'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <span
+                                  className={`h-3 w-3 border flex items-center justify-center ${
+                                    active
+                                      ? 'border-obsidian bg-obsidian'
+                                      : 'border-stone-300'
+                                  }`}
+                                >
+                                  {active && <span className="h-1.5 w-1.5 bg-gold-300" />}
+                                </span>
+                                <span>{cat === 'All' ? 'All Products' : cat}</span>
+                              </span>
+                              <span className="text-stone-400">({categoryCounts[cat]})</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Facet 2: Deals & Offers */}
+                <div className="border-b border-stone-200 pb-5 mb-5">
+                  <button
+                    type="button"
+                    onClick={() => setOpenFacets((f) => ({ ...f, offers: !f.offers }))}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 text-[10px] uppercase tracking-[0.2em] font-medium transition-colors ${
+                      openFacets.offers
+                        ? 'bg-obsidian text-gold-200'
+                        : 'bg-transparent text-obsidian hover:bg-stone-100'
+                    }`}
+                  >
+                    <span>Deals &amp; Offers</span>
+                    {openFacets.offers ? (
+                      <Minus className="w-3.5 h-3.5" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  {openFacets.offers && (
+                    <ul className="mt-4 space-y-2.5 px-1 text-xs">
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowingSavedOnly(false);
+                            setDealsOnly(true);
+                          }}
+                          className={`w-full flex items-center justify-between py-1 text-left transition-colors ${
+                            dealsOnly && !showingSavedOnly
+                              ? 'text-obsidian font-medium'
+                              : 'text-stone-600 hover:text-obsidian'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <span
+                              className={`h-3 w-3 border flex items-center justify-center ${
+                                dealsOnly && !showingSavedOnly
+                                  ? 'border-obsidian bg-obsidian'
+                                  : 'border-stone-300'
+                              }`}
+                            >
+                              {dealsOnly && !showingSavedOnly && (
+                                <span className="h-1.5 w-1.5 bg-gold-300" />
+                              )}
+                            </span>
+                            <span>Daily Deals &amp; Discounts</span>
+                          </span>
+                          <span className="text-gold-600">({dailyDeals.length})</span>
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowingSavedOnly(false);
+                            setDealsOnly(false);
+                          }}
+                          className={`w-full flex items-center justify-between py-1 text-left transition-colors ${
+                            !dealsOnly && !showingSavedOnly
+                              ? 'text-obsidian font-medium'
+                              : 'text-stone-600 hover:text-obsidian'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <span
+                              className={`h-3 w-3 border flex items-center justify-center ${
+                                !dealsOnly && !showingSavedOnly
+                                  ? 'border-obsidian bg-obsidian'
+                                  : 'border-stone-300'
+                              }`}
+                            >
+                              {!dealsOnly && !showingSavedOnly && (
+                                <span className="h-1.5 w-1.5 bg-gold-300" />
+                              )}
+                            </span>
+                            <span>Full Catalog</span>
+                          </span>
+                          <span className="text-stone-400">({PRODUCTS.length})</span>
+                        </button>
+                      </li>
+                    </ul>
+                  )}
+                </div>
+
+                {/* Facet 3: Price Range */}
+                <div className="pb-2">
+                  <button
+                    type="button"
+                    onClick={() => setOpenFacets((f) => ({ ...f, price: !f.price }))}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 text-[10px] uppercase tracking-[0.2em] font-medium transition-colors ${
+                      openFacets.price
+                        ? 'bg-obsidian text-gold-200'
+                        : 'bg-transparent text-obsidian hover:bg-stone-100'
+                    }`}
+                  >
+                    <span>Price Range</span>
+                    {openFacets.price ? (
+                      <Minus className="w-3.5 h-3.5" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  {openFacets.price && (
+                    <ul className="mt-4 space-y-2.5 px-1 text-xs">
+                      {[
+                        { id: 'all' as const, label: 'Any Price' },
+                        { id: 'under-40' as const, label: 'Under ₦40,000' },
+                        { id: '40-70' as const, label: '₦40,000 – ₦70,000' },
+                        { id: 'over-70' as const, label: 'Above ₦70,000' },
+                      ].map((opt) => {
+                        const active = priceBand === opt.id;
+                        return (
+                          <li key={opt.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowingSavedOnly(false);
+                                setPriceBand(opt.id);
+                              }}
+                              className={`w-full flex items-center gap-2.5 py-1 text-left transition-colors ${
+                                active
+                                  ? 'text-obsidian font-medium'
+                                  : 'text-stone-600 hover:text-obsidian'
+                              }`}
+                            >
+                              <span
+                                className={`h-3 w-3 border flex items-center justify-center ${
+                                  active ? 'border-obsidian bg-obsidian' : 'border-stone-300'
+                                }`}
+                              >
+                                {active && <span className="h-1.5 w-1.5 bg-gold-300" />}
+                              </span>
+                              <span>{opt.label}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              </aside>
+
+              {/* Right 3-Column Product Grid */}
+              <div className="lg:col-span-9 lg:pl-10 py-10 lg:py-12">
+                {visibleProducts.length === 0 ? (
+                  <div className="py-20 text-center">
+                    <p className="font-serif text-3xl text-obsidian">
+                      {showingSavedOnly
+                        ? 'No saved pieces yet'
+                        : 'No pieces match these filters'}
+                    </p>
+                    <p className="mt-2 text-sm text-stone-500">
+                      {showingSavedOnly
+                        ? 'Tap the heart icon on any piece to curate your personal shortlist.'
+                        : 'Try clearing a filter to browse the complete Nevora edit.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="mt-6 px-7 py-3 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.2em] hover:bg-gold-600 transition-colors"
+                    >
+                      Show All Finds
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-12">
+                    {visibleProducts.map((product) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        isSaved={savedIds.includes(product.id)}
+                        onInspect={(p) => setSelectedProduct(p)}
+                        onToggleSave={handleToggleSave}
+                        onQuickAdd={(p) => handleAddToBag(p)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ============================================================
             THE THREE WORLDS — Category Editorial Showcase
         ============================================================ */}
-        <section className="py-20 sm:py-28 border-b border-stone-200/80">
+        <section className="py-20 sm:py-26 border-b border-stone-200/80 bg-porcelain">
           <div className="mx-auto max-w-[1380px] px-6 sm:px-10 lg:px-12">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
               <div>
                 <p className="text-[10px] uppercase tracking-[0.26em] text-gold-600">
                   Home · Party · Lifestyle
                 </p>
-                <h2 className="mt-3 font-serif text-3xl sm:text-5xl font-light text-obsidian">
+                <h2 className="mt-2.5 font-serif text-3xl sm:text-5xl font-light text-obsidian">
                   Curated by occasion
                 </h2>
               </div>
@@ -283,189 +780,11 @@ export default function App() {
         </section>
 
         {/* ============================================================
-            THE SHOP EDIT — Clean Gallery Product Grid
-        ============================================================ */}
-        <section id="shop-edit" className="py-20 sm:py-28 scroll-mt-24">
-          <div className="mx-auto max-w-[1380px] px-6 sm:px-10 lg:px-12">
-            {/* Section Title & Filter Bar */}
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8 pb-8 border-b border-stone-200">
-              <div>
-                <p className="text-[10px] uppercase tracking-[0.26em] text-gold-600">
-                  {showingSavedOnly ? 'Your Shortlist' : 'Online Boutique'}
-                </p>
-                <h2 className="mt-2.5 font-serif text-3xl sm:text-5xl font-light text-obsidian">
-                  {showingSavedOnly
-                    ? 'Saved Pieces'
-                    : activeCategory === 'All'
-                    ? 'The Complete Edit'
-                    : activeCategory}
-                </h2>
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-8">
-                {/* Category Tabs */}
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                  {CATEGORIES.map((cat) => {
-                    const active = !showingSavedOnly && activeCategory === cat;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => {
-                          setShowingSavedOnly(false);
-                          setActiveCategory(cat);
-                        }}
-                        className={`pb-1.5 text-[11px] uppercase tracking-[0.18em] transition-colors border-b ${
-                          active
-                            ? 'border-gold-500 text-obsidian font-medium'
-                            : 'border-transparent text-stone-500 hover:text-obsidian'
-                        }`}
-                      >
-                        {cat === 'All' ? 'All' : cat.replace(' Essentials', '').replace(' Supplies', '').replace('Curated ', '')}
-                      </button>
-                    );
-                  })}
-                  {showingSavedOnly && (
-                    <button
-                      type="button"
-                      onClick={() => setShowingSavedOnly(false)}
-                      className="pb-1.5 text-[11px] uppercase tracking-[0.18em] text-gold-600 border-b border-gold-500"
-                    >
-                      Showing Saved ({savedIds.length}) ×
-                    </button>
-                  )}
-                </div>
-
-                {/* Sort Select */}
-                <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.16em] text-stone-500">
-                  <label htmlFor="sort-select" className="sr-only">
-                    Sort pieces
-                  </label>
-                  <select
-                    id="sort-select"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortOption)}
-                    className="bg-transparent border-b border-stone-300 pb-1 text-obsidian focus:outline-none focus:border-obsidian cursor-pointer text-[11px] uppercase tracking-[0.16em]"
-                  >
-                    <option value="featured">Curated Order</option>
-                    <option value="price-asc">Price: Low to High</option>
-                    <option value="price-desc">Price: High to Low</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* Product Grid */}
-            {visibleProducts.length === 0 ? (
-              <div className="py-24 text-center">
-                <p className="font-serif text-3xl text-obsidian">No saved pieces yet</p>
-                <p className="mt-2 text-sm text-stone-500">
-                  Tap the heart icon on any piece to curate your personal shortlist.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowingSavedOnly(false)}
-                  className="mt-6 px-7 py-3 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.2em] hover:bg-gold-600 transition-colors"
-                >
-                  View All Pieces
-                </button>
-              </div>
-            ) : (
-              <div className="mt-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-7 gap-y-12">
-                {visibleProducts.map((product) => {
-                  const isSaved = savedIds.includes(product.id);
-                  return (
-                    <article key={product.id} className="group flex flex-col">
-                      <div className="relative aspect-[4/5] bg-stone-100 overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedProduct(product)}
-                          className="block w-full h-full focus:outline-none"
-                          aria-label={`Inspect ${product.name}`}
-                        >
-                          <img
-                            src={product.image}
-                            alt={product.name}
-                            className="w-full h-full object-cover group-hover:scale-[1.035] transition-transform duration-700 ease-luxury"
-                          />
-                        </button>
-
-                        {product.tag && (
-                          <span className="pointer-events-none absolute top-3.5 left-3.5 bg-alabaster/95 backdrop-blur-[2px] border border-stone-200/70 px-2.5 py-1 text-[9px] uppercase tracking-[0.2em] text-obsidian">
-                            {product.tag}
-                          </span>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSave(product.id)}
-                          className="absolute top-3.5 right-3.5 p-2 bg-alabaster/90 backdrop-blur-[2px] text-obsidian hover:text-gold-600 transition-colors"
-                          aria-label={isSaved ? 'Remove from saved' : 'Save piece'}
-                        >
-                          <Heart
-                            className={`w-3.5 h-3.5 stroke-[1.5] ${
-                              isSaved ? 'fill-gold-500 text-gold-500' : ''
-                            }`}
-                          />
-                        </button>
-
-                        {/* Hover Quick Add Bar */}
-                        <div className="absolute inset-x-0 bottom-0 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-luxury">
-                          <button
-                            type="button"
-                            onClick={() => handleAddToBag(product)}
-                            className="w-full py-3.5 bg-obsidian/95 text-alabaster text-[10px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors flex items-center justify-center gap-1.5"
-                          >
-                            <Plus className="w-3.5 h-3.5 stroke-[1.5]" />
-                            <span>Quick Add</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="mt-4 flex flex-col flex-1 justify-between">
-                        <div>
-                          <p className="text-[10px] uppercase tracking-[0.18em] text-stone-500">
-                            {product.category}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedProduct(product)}
-                            className="mt-1 text-left font-serif text-[1.3rem] leading-snug text-obsidian hover:text-gold-600 transition-colors"
-                          >
-                            {product.name}
-                          </button>
-                          <p className="mt-0.5 text-xs text-stone-500 font-light line-clamp-1">
-                            {product.subtitle}
-                          </p>
-                        </div>
-
-                        <div className="mt-3 flex items-center justify-between">
-                          <span className="text-sm text-obsidian tracking-wide">
-                            {formatNaira(product.price)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleAddToBag(product)}
-                            className="sm:hidden text-[10px] uppercase tracking-[0.18em] text-gold-600 underline underline-offset-4"
-                          >
-                            + Add
-                          </button>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* ============================================================
             THE ART OF GIFTING — Editorial Split Feature
         ============================================================ */}
-        <section className="bg-stone-100 border-y border-stone-200/90">
+        <section className="bg-stone-100 border-b border-stone-200/90">
           <div className="mx-auto max-w-[1380px] grid grid-cols-1 lg:grid-cols-12 items-stretch">
-            <div className="lg:col-span-6 relative min-h-[380px] sm:min-h-[480px] overflow-hidden">
+            <div className="lg:col-span-6 relative min-h-[360px] sm:min-h-[460px] overflow-hidden">
               <img
                 src="/images/cat-gifts.jpg"
                 alt="Nevora signature luxury gift presentation with cream linen box and satin ribbon"
@@ -473,7 +792,7 @@ export default function App() {
               />
             </div>
 
-            <div className="lg:col-span-6 px-6 sm:px-12 lg:px-16 py-16 sm:py-24 flex flex-col justify-center">
+            <div className="lg:col-span-6 px-6 sm:px-12 lg:px-16 py-16 sm:py-22 flex flex-col justify-center">
               <p className="text-[10px] uppercase tracking-[0.26em] text-gold-600">
                 The Nevora Ritual
               </p>
@@ -532,7 +851,7 @@ export default function App() {
         {/* ============================================================
             OUR STORY — Quiet Brand Ethos
         ============================================================ */}
-        <section id="our-story" className="py-24 sm:py-32 scroll-mt-20">
+        <section id="our-story" className="py-22 sm:py-28 scroll-mt-20">
           <div className="mx-auto max-w-3xl px-6 sm:px-10 text-center">
             <NevoraEmblem className="w-12 h-8 mx-auto mb-6" />
             <p className="text-[10px] uppercase tracking-[0.26em] text-gold-600">
@@ -578,7 +897,7 @@ export default function App() {
             <div className="lg:col-span-5">
               <NevoraLogo variant="light" showTagline size="md" className="items-start" />
               <p className="mt-6 text-xs text-stone-400 leading-relaxed max-w-sm font-light">
-                Curated finds for everyday living. Receive private previews of new seasonal drops,
+                Curated finds for everyday living. Receive private previews of daily deal drops,
                 limited hosting editions, and Lagos studio events.
               </p>
 
@@ -617,6 +936,15 @@ export default function App() {
                   Collections
                 </h4>
                 <ul className="space-y-3 text-xs text-stone-400 font-light">
+                  <li>
+                    <button
+                      type="button"
+                      onClick={handleJumpToDailyDeals}
+                      className="text-gold-200 hover:text-alabaster transition-colors"
+                    >
+                      Daily Deals &amp; Offers
+                    </button>
+                  </li>
                   <li>
                     <button
                       type="button"
@@ -772,7 +1100,7 @@ export default function App() {
       <BespokeModal open={bespokeOpen} onClose={() => setBespokeOpen(false)} />
 
       {/* Understated Toast Notification */}
-      {toastMessage && (
+      {toastMessage && !bagOpen && !checkoutOpen && (
         <div className="fixed bottom-6 right-6 z-50 bg-obsidian text-alabaster px-5 py-3.5 border border-gold-500/40 shadow-xl flex items-center gap-4 text-xs">
           <span>{toastMessage}</span>
           <button

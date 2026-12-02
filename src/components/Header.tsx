@@ -7,7 +7,9 @@ interface HeaderProps {
   bagCount: number;
   savedCount: number;
   activeCategory: Category;
+  dealsOnly: boolean;
   onSelectCategory: (cat: Category) => void;
+  onSelectDeals: () => void;
   onOpenBag: () => void;
   onOpenSearch: () => void;
   onToggleSavedFilter: () => void;
@@ -18,7 +20,9 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   bagCount,
   savedCount,
+  dealsOnly,
   onSelectCategory,
+  onSelectDeals,
   onOpenBag,
   onOpenSearch,
   onToggleSavedFilter,
@@ -43,6 +47,15 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  const navigateToDeals = () => {
+    onSelectDeals();
+    setMobileMenuOpen(false);
+    const el = document.getElementById('shop-edit');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   const scrollToSection = (id: string) => {
     setMobileMenuOpen(false);
     const el = document.getElementById(id);
@@ -55,10 +68,9 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="sticky top-0 z-40 w-full">
       {/* Understated announcement ribbon */}
       <div className="bg-obsidian text-alabaster/90 px-4 py-2 text-center text-[10px] sm:text-[11px] tracking-[0.2em] uppercase">
-        <span>Same-Day Lagos Island Dispatch</span>
-        <span className="mx-3 text-gold-300">·</span>
-        <span className="hidden sm:inline">Complimentary Gift Wrapping on Every Order</span>
-        <span className="sm:hidden">Complimentary Gift Wrapping</span>
+        <span>Daily Deals Live — Up to 20% Off Selected Finds</span>
+        <span className="mx-3 text-gold-300 hidden sm:inline">·</span>
+        <span className="hidden sm:inline">Same-Day Lagos Island Dispatch</span>
       </div>
 
       {/* Main Navigation */}
@@ -78,16 +90,30 @@ export const Header: React.FC<HeaderProps> = ({
               className="lg:hidden p-1.5 -ml-1.5 text-obsidian hover:text-gold-500 transition-colors"
               aria-label="Toggle menu"
             >
-              {mobileMenuOpen ? <X className="w-5 h-5 stroke-[1.5]" /> : <Menu className="w-5 h-5 stroke-[1.5]" />}
+              {mobileMenuOpen ? (
+                <X className="w-5 h-5 stroke-[1.5]" />
+              ) : (
+                <Menu className="w-5 h-5 stroke-[1.5]" />
+              )}
             </button>
 
-            <nav className="hidden lg:flex items-center gap-7 text-[11px] uppercase tracking-[0.18em] text-stone-700">
+            <nav className="hidden lg:flex items-center gap-6 text-[11px] uppercase tracking-[0.17em] text-stone-700 whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => navigateToShop('All')}
                 className="editorial-link hover:text-obsidian transition-colors"
               >
                 Shop
+              </button>
+              <button
+                type="button"
+                onClick={navigateToDeals}
+                className={`editorial-link transition-colors gap-1.5 font-medium ${
+                  dealsOnly ? 'text-gold-600' : 'text-obsidian hover:text-gold-600'
+                }`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-gold-500" />
+                <span>Daily Deals</span>
               </button>
               <button
                 type="button"
@@ -113,7 +139,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => scrollToSection('our-story')}
-                className="editorial-link hover:text-obsidian transition-colors"
+                className="editorial-link hover:text-obsidian transition-colors hidden xl:inline-flex"
               >
                 Story
               </button>
@@ -140,7 +166,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenBespoke}
-              className="hidden xl:inline-flex text-[11px] uppercase tracking-[0.18em] text-gold-600 hover:text-obsidian transition-colors editorial-link"
+              className="hidden xl:inline-flex text-[11px] uppercase tracking-[0.18em] text-gold-600 hover:text-obsidian transition-colors editorial-link whitespace-nowrap"
             >
               Bespoke Gifting
             </button>
@@ -178,7 +204,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenBag}
-              className="inline-flex items-center gap-2 text-obsidian hover:text-gold-500 transition-colors"
+              className="inline-flex items-center gap-2 text-obsidian hover:text-gold-500 transition-colors whitespace-nowrap"
               aria-label="Open shopping bag"
             >
               <ShoppingBag className="w-[18px] h-[18px] stroke-[1.5]" />
@@ -195,6 +221,14 @@ export const Header: React.FC<HeaderProps> = ({
       {mobileMenuOpen && (
         <div className="lg:hidden bg-alabaster border-b border-stone-200 px-6 py-6">
           <nav className="flex flex-col gap-4 text-xs uppercase tracking-[0.2em] text-stone-800">
+            <button
+              type="button"
+              onClick={navigateToDeals}
+              className="text-left py-1.5 border-b border-stone-200/70 text-gold-600 font-medium flex items-center gap-2"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-gold-500" />
+              <span>Daily Deals &amp; Offers</span>
+            </button>
             <button
               type="button"
               onClick={() => navigateToShop('All')}
@@ -229,7 +263,7 @@ export const Header: React.FC<HeaderProps> = ({
                 setMobileMenuOpen(false);
                 onOpenBespoke();
               }}
-              className="text-left py-1.5 border-b border-stone-200/70 text-gold-600"
+              className="text-left py-1.5 border-b border-stone-200/70"
             >
               Bespoke &amp; Corporate Gifting
             </button>
