@@ -1,16 +1,15 @@
 import {
-  Category,
   DELIVERY_ZONES,
   DeliveryZone,
   FREE_DELIVERY_THRESHOLD,
   PRODUCTS,
   Product,
 } from '../data/products';
-import { getSupabase, isSupabaseConfigured } from './supabase';
-import { fetchShopifyProducts, isShopifyConfigured, WHATSAPP_NUMBER } from './shopify';
+
+const DEFAULT_WA_NUMBER = (import.meta.env.VITE_WHATSAPP_NUMBER || '').replace(/[^\d]/g, '');
 
 // ============================================================================
-// Shared Domain Types (Supabase Postgres <-> Storefront <-> /admin)
+// Shared Domain Types (Vercel + Neon Postgres + Vercel Blob <-> Storefront)
 // ============================================================================
 export interface OrderLineItem {
   productId: string;
@@ -68,9 +67,15 @@ export interface StoreSettings {
   nationwideFee: number;
 }
 
+export interface BackendHealth {
+  configured: boolean;
+  blobConfigured: boolean;
+  adminConfigured: boolean;
+}
+
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   announcementText: 'Daily Deals Live — Up to 20% Off Selected Finds',
-  whatsappNumber: WHATSAPP_NUMBER,
+  whatsappNumber: DEFAULT_WA_NUMBER,
   freeDeliveryThreshold: FREE_DELIVERY_THRESHOLD,
   islandFee: 4500,
   lekkiFee: 5500,
@@ -89,7 +94,49 @@ export function buildDeliveryZones(settings: StoreSettings): DeliveryZone[] {
 }
 
 // ============================================================================
-// Local Demo Storage Keys (Used cleanly before Supabase env vars are added)
+// Backend Health Probe (Cached per page load)
+// ============================================================================
+let cachedHealth: BackendHealth | null = null;
+
+export async function getBackendHealth(forceRefresh = false): Promise<BackendHealth> {
+  if (cachedHealth && !forceRefresh) return cachedHealth;
+  try {
+    const res = await fetch('/api/health', { credentials: 'include' });
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      const data = (await res.json()) as Partial<BackendHealth>;
+      cachedHealth = {
+        configured: Boolean(data.configured),
+        blobConfigured: Boolean(data.blobConfigured),
+        adminConfigured: Boolean(data.adminConfigured),
+      };
+      return cachedHealth;
+    }
+  } catch {
+    // Running locally with Vite dev server or offline
+  }
+  cachedHealth = { configured: false, blobConfigured: false, adminConfigured: false };
+  return cachedHealth;
+}
+
+async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+    ...init,
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (HTTP ${res.status})`);
+  }
+  return data;
+}
+
+// ============================================================================
+// Local Demo Storage (Seamless preview before Neon Postgres is attached)
 // ============================================================================
 const LS_PRODUCTS = 'nevora_demo_products_v1';
 const LS_ORDERS = 'nevora_demo_orders_v1';
@@ -110,110 +157,72 @@ function writeLS<T>(key: string, value: T): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Storage full or unavailable
+    // Ignore storage quota errors
   }
 }
 
 // ============================================================================
-// Row Mappers (snake_case Postgres <-> camelCase TypeScript)
+// Admin Auth API (HttpOnly Signed Session Cookie)
 // ============================================================================
-interface ProductRow {
-  id: string;
-  name: string;
-  subtitle: string;
-  category: Exclude<Category, 'All'>;
-  price: number;
-  compare_at_price: number | null;
-  is_daily_deal: boolean;
-  deal_label: string | null;
-  in_stock: boolean;
-  image_url: string;
-  variants: string[];
-  description: string;
-  details: string[];
-  dimensions: string;
-  dispatch_note: string;
-  tag: string | null;
-  sort_order: number;
+export async function checkAdminStatus(): Promise<{
+  mode: 'neon' | 'demo';
+  authenticated: boolean;
+  blobConfigured: boolean;
+  adminConfigured: boolean;
+}> {
+  const health = await getBackendHealth();
+  if (!health.configured) {
+    return {
+      mode: 'demo',
+      authenticated: true,
+      blobConfigured: false,
+      adminConfigured: false,
+    };
+  }
+
+  try {
+    const data = await apiJson<{ authenticated: boolean; configured: boolean }>('/api/auth');
+    return {
+      mode: 'neon',
+      authenticated: Boolean(data.authenticated),
+      blobConfigured: health.blobConfigured,
+      adminConfigured: Boolean(data.configured),
+    };
+  } catch {
+    return {
+      mode: 'neon',
+      authenticated: false,
+      blobConfigured: health.blobConfigured,
+      adminConfigured: health.adminConfigured,
+    };
+  }
 }
 
-function mapProductRow(row: ProductRow): Product {
-  return {
-    id: row.id,
-    name: row.name,
-    subtitle: row.subtitle || '',
-    category: row.category,
-    price: Number(row.price),
-    compareAtPrice: row.compare_at_price ? Number(row.compare_at_price) : undefined,
-    isDailyDeal: Boolean(row.is_daily_deal),
-    dealLabel: row.deal_label || undefined,
-    inStock: row.in_stock !== false,
-    image: row.image_url,
-    variants: Array.isArray(row.variants) && row.variants.length > 0 ? row.variants : ['Standard'],
-    description: row.description || '',
-    details: Array.isArray(row.details) ? row.details : [],
-    dimensions: row.dimensions || '',
-    dispatchNote: row.dispatch_note || 'Same-day Lagos Island delivery available',
-    tag: row.tag || undefined,
-  };
+export async function signInAdmin(password: string): Promise<void> {
+  await apiJson('/api/auth', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
 }
 
-function toProductRow(product: Product, sortOrder = 0): Omit<ProductRow, 'id'> & { id?: string } {
-  return {
-    ...(product.id ? { id: product.id } : {}),
-    name: product.name.trim(),
-    subtitle: product.subtitle.trim(),
-    category: product.category,
-    price: Math.max(0, Math.round(Number(product.price) || 0)),
-    compare_at_price:
-      product.compareAtPrice && product.compareAtPrice > product.price
-        ? Math.round(Number(product.compareAtPrice))
-        : null,
-    is_daily_deal: Boolean(product.isDailyDeal),
-    deal_label: product.isDailyDeal ? product.dealLabel || 'NEVORA DAILY DEAL' : null,
-    in_stock: product.inStock !== false,
-    image_url: product.image,
-    variants: product.variants.length > 0 ? product.variants : ['Standard'],
-    description: product.description.trim(),
-    details: product.details.filter(Boolean),
-    dimensions: product.dimensions.trim(),
-    dispatch_note: product.dispatchNote.trim() || 'Same-day Lagos Island delivery available',
-    tag: product.tag?.trim() || null,
-    sort_order: sortOrder,
-  };
+export async function signOutAdmin(): Promise<void> {
+  await apiJson('/api/auth', { method: 'DELETE' });
 }
 
 // ============================================================================
 // Catalog API
 // ============================================================================
-export async function fetchCatalog(): Promise<{ products: Product[]; source: 'supabase' | 'shopify' | 'demo' }> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const { data, error } = await supabase
-      .from('products')
-      .select('*')
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: false });
-
-    if (!error && data && data.length > 0) {
-      return {
-        products: (data as ProductRow[]).map(mapProductRow),
-        source: 'supabase',
-      };
-    }
-    if (!error && data && data.length === 0) {
-      return { products: [], source: 'supabase' };
-    }
-  }
-
-  if (isShopifyConfigured()) {
+export async function fetchCatalog(): Promise<{
+  products: Product[];
+  source: 'neon' | 'demo';
+}> {
+  const health = await getBackendHealth();
+  if (health.configured) {
     try {
-      const shopifyProducts = await fetchShopifyProducts();
-      if (shopifyProducts.length > 0) {
-        return { products: shopifyProducts, source: 'shopify' };
-      }
+      const data = await apiJson<{ products: Product[] }>('/api/products');
+      return { products: data.products || [], source: 'neon' };
     } catch {
-      // Fallback cleanly to demo catalog
+      // Fall through cleanly if DB temporarily unreachable
     }
   }
 
@@ -222,7 +231,15 @@ export async function fetchCatalog(): Promise<{ products: Product[]; source: 'su
 }
 
 export async function upsertProduct(product: Product): Promise<Product> {
-  const supabase = getSupabase();
+  const health = await getBackendHealth();
+  if (health.configured) {
+    const data = await apiJson<{ product: Product }>('/api/products', {
+      method: 'POST',
+      body: JSON.stringify(product),
+    });
+    return data.product;
+  }
+
   const normalizedId =
     product.id ||
     `${product.name
@@ -232,19 +249,6 @@ export async function upsertProduct(product: Product): Promise<Product> {
       .slice(0, 32)}-${Math.random().toString(36).slice(2, 6)}`;
 
   const fullProduct: Product = { ...product, id: normalizedId };
-
-  if (supabase) {
-    const row = toProductRow(fullProduct);
-    const { data, error } = await supabase
-      .from('products')
-      .upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: 'id' })
-      .select()
-      .single();
-
-    if (error) throw new Error(error.message);
-    return mapProductRow(data as ProductRow);
-  }
-
   const existing = readLS<Product[]>(LS_PRODUCTS, PRODUCTS);
   const idx = existing.findIndex((p) => p.id === fullProduct.id);
   const next =
@@ -256,10 +260,11 @@ export async function upsertProduct(product: Product): Promise<Product> {
 }
 
 export async function removeProduct(productId: string): Promise<void> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const { error } = await supabase.from('products').delete().eq('id', productId);
-    if (error) throw new Error(error.message);
+  const health = await getBackendHealth();
+  if (health.configured) {
+    await apiJson(`/api/products?id=${encodeURIComponent(productId)}`, {
+      method: 'DELETE',
+    });
     return;
   }
 
@@ -270,27 +275,44 @@ export async function removeProduct(productId: string): Promise<void> {
   );
 }
 
-export async function uploadProductPhoto(file: File): Promise<string> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-    const filePath = `products/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const { error: uploadError } = await supabase.storage
-      .from('product-images')
-      .upload(filePath, file, { cacheControl: '3600', upsert: false });
-
-    if (uploadError) throw new Error(uploadError.message);
-    const { data } = supabase.storage.from('product-images').getPublicUrl(filePath);
-    return data.publicUrl;
+export async function seedStarterCatalog(): Promise<Product[]> {
+  const health = await getBackendHealth();
+  if (health.configured) {
+    await apiJson('/api/seed', {
+      method: 'POST',
+      body: JSON.stringify({ products: PRODUCTS }),
+    });
+    const refreshed = await fetchCatalog();
+    return refreshed.products;
   }
+  writeLS(LS_PRODUCTS, PRODUCTS);
+  return PRODUCTS;
+}
 
-  // Local Demo Mode: read as data URL so preview works immediately
-  return new Promise((resolve, reject) => {
+export async function uploadProductPhoto(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(new Error('Could not read image file'));
     reader.readAsDataURL(file);
   });
+
+  const health = await getBackendHealth();
+  if (health.configured && health.blobConfigured) {
+    const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+    const data = await apiJson<{ url: string }>('/api/upload', {
+      method: 'POST',
+      body: JSON.stringify({
+        filename: file.name,
+        contentType: file.type || 'image/jpeg',
+        dataBase64: base64,
+      }),
+    });
+    return data.url;
+  }
+
+  // Interactive demo mode or before Vercel Blob is attached
+  return dataUrl;
 }
 
 // ============================================================================
@@ -299,38 +321,13 @@ export async function uploadProductPhoto(file: File): Promise<string> {
 export async function submitOrder(
   payload: Omit<StoreOrder, 'id' | 'createdAt' | 'paymentStatus' | 'fulfillmentStatus'>
 ): Promise<StoreOrder> {
-  const supabase = getSupabase();
-  const createdAt = new Date().toISOString();
-
-  if (supabase) {
-    const { error } = await supabase.from('orders').insert({
-      order_ref: payload.orderRef,
-      customer_name: payload.customerName,
-      customer_email: payload.customerEmail,
-      customer_phone: payload.customerPhone,
-      delivery_zone_id: payload.deliveryZoneId,
-      delivery_zone_label: payload.deliveryZoneLabel,
-      delivery_address: payload.deliveryAddress,
-      items: payload.items,
-      gift_wrap: payload.giftWrap,
-      gift_note: payload.giftNote,
-      subtotal: payload.subtotal,
-      shipping_fee: payload.shippingFee,
-      total: payload.total,
-      payment_method: payload.paymentMethod,
-      payment_status: 'pending',
-      fulfillment_status: 'pending',
+  const health = await getBackendHealth();
+  if (health.configured) {
+    const data = await apiJson<{ order: StoreOrder }>('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
-
-    if (error) throw new Error(error.message);
-
-    return {
-      ...payload,
-      id: payload.orderRef,
-      paymentStatus: 'pending',
-      fulfillmentStatus: 'pending',
-      createdAt,
-    };
+    return data.order;
   }
 
   const order: StoreOrder = {
@@ -338,7 +335,7 @@ export async function submitOrder(
     id: `demo-${Date.now()}`,
     paymentStatus: 'pending',
     fulfillmentStatus: 'pending',
-    createdAt,
+    createdAt: new Date().toISOString(),
   };
   const existing = readLS<StoreOrder[]>(LS_ORDERS, []);
   writeLS(LS_ORDERS, [order, ...existing]);
@@ -346,36 +343,11 @@ export async function submitOrder(
 }
 
 export async function fetchOrders(): Promise<StoreOrder[]> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const { data, error } = await supabase
-      .from('orders')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) throw new Error(error.message);
-    return (data || []).map((r) => ({
-      id: r.id,
-      orderRef: r.order_ref,
-      customerName: r.customer_name,
-      customerEmail: r.customer_email,
-      customerPhone: r.customer_phone,
-      deliveryZoneId: r.delivery_zone_id,
-      deliveryZoneLabel: r.delivery_zone_label,
-      deliveryAddress: r.delivery_address || '',
-      items: (r.items || []) as OrderLineItem[],
-      giftWrap: Boolean(r.gift_wrap),
-      giftNote: r.gift_note || '',
-      subtotal: Number(r.subtotal),
-      shippingFee: Number(r.shipping_fee),
-      total: Number(r.total),
-      paymentMethod: r.payment_method,
-      paymentStatus: r.payment_status,
-      fulfillmentStatus: r.fulfillment_status,
-      createdAt: r.created_at,
-    }));
+  const health = await getBackendHealth();
+  if (health.configured) {
+    const data = await apiJson<{ orders: StoreOrder[] }>('/api/orders');
+    return data.orders || [];
   }
-
   return readLS<StoreOrder[]>(LS_ORDERS, []);
 }
 
@@ -383,13 +355,12 @@ export async function updateOrderStatus(
   id: string,
   updates: { paymentStatus?: PaymentStatus; fulfillmentStatus?: FulfillmentStatus }
 ): Promise<void> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const patch: Record<string, string> = {};
-    if (updates.paymentStatus) patch.payment_status = updates.paymentStatus;
-    if (updates.fulfillmentStatus) patch.fulfillment_status = updates.fulfillmentStatus;
-    const { error } = await supabase.from('orders').update(patch).eq('id', id);
-    if (error) throw new Error(error.message);
+  const health = await getBackendHealth();
+  if (health.configured) {
+    await apiJson('/api/orders', {
+      method: 'PATCH',
+      body: JSON.stringify({ id, ...updates }),
+    });
     return;
   }
 
@@ -406,17 +377,12 @@ export async function updateOrderStatus(
 export async function submitBespokeInquiry(
   payload: Omit<BespokeInquiry, 'id' | 'status' | 'createdAt'>
 ): Promise<void> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const { error } = await supabase.from('bespoke_inquiries').insert({
-      name: payload.name,
-      contact: payload.contact,
-      occasion: payload.occasion,
-      quantity: payload.quantity,
-      notes: payload.notes,
-      status: 'new',
+  const health = await getBackendHealth();
+  if (health.configured) {
+    await apiJson('/api/inquiries', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
-    if (error) throw new Error(error.message);
     return;
   }
 
@@ -431,34 +397,21 @@ export async function submitBespokeInquiry(
 }
 
 export async function fetchBespokeInquiries(): Promise<BespokeInquiry[]> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const { data, error } = await supabase
-      .from('bespoke_inquiries')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) throw new Error(error.message);
-    return (data || []).map((r) => ({
-      id: r.id,
-      name: r.name,
-      contact: r.contact,
-      occasion: r.occasion,
-      quantity: r.quantity,
-      notes: r.notes || '',
-      status: r.status,
-      createdAt: r.created_at,
-    }));
+  const health = await getBackendHealth();
+  if (health.configured) {
+    const data = await apiJson<{ inquiries: BespokeInquiry[] }>('/api/inquiries');
+    return data.inquiries || [];
   }
-
   return readLS<BespokeInquiry[]>(LS_INQUIRIES, []);
 }
 
 export async function updateInquiryStatus(id: string, status: InquiryStatus): Promise<void> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const { error } = await supabase.from('bespoke_inquiries').update({ status }).eq('id', id);
-    if (error) throw new Error(error.message);
+  const health = await getBackendHealth();
+  if (health.configured) {
+    await apiJson('/api/inquiries', {
+      method: 'PATCH',
+      body: JSON.stringify({ id, status }),
+    });
     return;
   }
 
@@ -472,12 +425,12 @@ export async function updateInquiryStatus(id: string, status: InquiryStatus): Pr
 export async function subscribeNewsletter(email: string): Promise<void> {
   const clean = email.trim().toLowerCase();
   if (!clean) return;
-  const supabase = getSupabase();
-  if (supabase) {
-    const { error } = await supabase
-      .from('newsletter_subscribers')
-      .upsert({ email: clean }, { onConflict: 'email' });
-    if (error) throw new Error(error.message);
+  const health = await getBackendHealth();
+  if (health.configured) {
+    await apiJson('/api/newsletter', {
+      method: 'POST',
+      body: JSON.stringify({ email: clean }),
+    });
     return;
   }
 
@@ -491,81 +444,27 @@ export async function subscribeNewsletter(email: string): Promise<void> {
 // Store Settings API
 // ============================================================================
 export async function fetchStoreSettings(): Promise<StoreSettings> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const { data, error } = await supabase
-      .from('store_settings')
-      .select('*')
-      .eq('id', 'default')
-      .single();
-
-    if (!error && data) {
-      return {
-        announcementText: data.announcement_text || DEFAULT_STORE_SETTINGS.announcementText,
-        whatsappNumber: data.whatsapp_number || DEFAULT_STORE_SETTINGS.whatsappNumber,
-        freeDeliveryThreshold: Number(data.free_delivery_threshold ?? 100000),
-        islandFee: Number(data.island_fee ?? 4500),
-        lekkiFee: Number(data.lekki_fee ?? 5500),
-        mainlandFee: Number(data.mainland_fee ?? 6000),
-        nationwideFee: Number(data.nationwide_fee ?? 9500),
-      };
+  const health = await getBackendHealth();
+  if (health.configured) {
+    try {
+      const data = await apiJson<{ settings: StoreSettings | null }>('/api/settings');
+      if (data.settings) return data.settings;
+    } catch {
+      // Fallback cleanly
     }
   }
-
   return readLS<StoreSettings>(LS_SETTINGS, DEFAULT_STORE_SETTINGS);
 }
 
 export async function saveStoreSettings(settings: StoreSettings): Promise<StoreSettings> {
-  const supabase = getSupabase();
-  if (supabase) {
-    const { error } = await supabase.from('store_settings').upsert({
-      id: 'default',
-      announcement_text: settings.announcementText.trim(),
-      whatsapp_number: settings.whatsappNumber.replace(/[^\d]/g, ''),
-      free_delivery_threshold: Math.max(0, Math.round(settings.freeDeliveryThreshold)),
-      island_fee: Math.max(0, Math.round(settings.islandFee)),
-      lekki_fee: Math.max(0, Math.round(settings.lekkiFee)),
-      mainland_fee: Math.max(0, Math.round(settings.mainlandFee)),
-      nationwide_fee: Math.max(0, Math.round(settings.nationwideFee)),
-      updated_at: new Date().toISOString(),
+  const health = await getBackendHealth();
+  if (health.configured) {
+    const data = await apiJson<{ settings: StoreSettings }>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
     });
-    if (error) throw new Error(error.message);
-    return settings;
+    return data.settings;
   }
-
   writeLS(LS_SETTINGS, settings);
   return settings;
-}
-
-export async function checkIsLiveAdmin(): Promise<{
-  mode: 'supabase' | 'demo';
-  authenticated: boolean;
-  email?: string;
-}> {
-  if (!isSupabaseConfigured()) {
-    return { mode: 'demo', authenticated: true, email: 'demo@nevora.ng' };
-  }
-  const supabase = getSupabase();
-  if (!supabase) return { mode: 'demo', authenticated: true };
-
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
-  if (!session?.user?.email) {
-    return { mode: 'supabase', authenticated: false };
-  }
-
-  // Verify the signed-in user is on the admin_users allowlist via RLS
-  const { data } = await supabase
-    .from('admin_users')
-    .select('email')
-    .eq('email', session.user.email)
-    .maybeSingle();
-
-  return {
-    mode: 'supabase',
-    authenticated: Boolean(data),
-    email: session.user.email,
-  };
 }

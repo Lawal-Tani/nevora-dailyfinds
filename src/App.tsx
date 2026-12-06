@@ -17,10 +17,6 @@ import {
   Product,
 } from './data/products';
 import {
-  createShopifyCheckoutUrl,
-  isShopifyConfigured,
-} from './lib/shopify';
-import {
   DEFAULT_STORE_SETTINGS,
   StoreSettings,
   fetchCatalog,
@@ -76,8 +72,6 @@ export default function App() {
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [bagOpen, setBagOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [checkingOutShopify, setCheckingOutShopify] = useState(false);
-  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [savedIds, setSavedIds] = useState<string[]>([]);
@@ -210,43 +204,7 @@ export default function App() {
     setShowingSavedOnly(false);
   };
 
-  const handleProceedToCheckout = async () => {
-    setCheckoutError(null);
-    if (isShopifyConfigured()) {
-      const lines = cartItems
-        .map((item) => {
-          const matchedVariant = item.product.variantDetails?.find(
-            (v) => v.title === item.variant
-          );
-          const merchandiseId = matchedVariant?.id || item.product.variantDetails?.[0]?.id;
-          return merchandiseId ? { merchandiseId, quantity: item.quantity } : null;
-        })
-        .filter((l): l is { merchandiseId: string; quantity: number } => Boolean(l));
-
-      if (lines.length === cartItems.length && lines.length > 0) {
-        try {
-          setCheckingOutShopify(true);
-          const noteParts: string[] = [];
-          if (giftWrap) noteParts.push('Complimentary Signature Gift Wrapping Requested');
-          if (giftWrap && giftNote.trim()) noteParts.push(`Handwritten Card: ${giftNote.trim()}`);
-          const checkoutUrl = await createShopifyCheckoutUrl(
-            lines,
-            noteParts.length > 0 ? noteParts.join(' | ') : undefined
-          );
-          window.location.href = checkoutUrl;
-          return;
-        } catch (err) {
-          setCheckoutError(
-            err instanceof Error
-              ? err.message
-              : 'Unable to connect to Shopify checkout. Please try again.'
-          );
-          setCheckingOutShopify(false);
-          return;
-        }
-      }
-    }
-
+  const handleProceedToCheckout = () => {
     setBagOpen(false);
     setCheckoutOpen(true);
   };
@@ -1189,12 +1147,7 @@ export default function App() {
         giftWrap={giftWrap}
         giftNote={giftNote}
         freeDeliveryThreshold={storeSettings.freeDeliveryThreshold}
-        checkingOut={checkingOutShopify}
-        checkoutError={checkoutError}
-        onClose={() => {
-          setCheckoutError(null);
-          setBagOpen(false);
-        }}
+        onClose={() => setBagOpen(false)}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
         onToggleGiftWrap={setGiftWrap}

@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  Database,
   Gift,
+  Lock,
   LogOut,
   MessageCircle,
   Package,
@@ -18,7 +20,6 @@ import {
 } from 'lucide-react';
 import { Category, Product, formatNaira } from '../data/products';
 import { NevoraLogo } from './NevoraLogo';
-import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   BespokeInquiry,
   FulfillmentStatus,
@@ -26,11 +27,14 @@ import {
   PaymentStatus,
   StoreOrder,
   StoreSettings,
-  checkIsLiveAdmin,
+  checkAdminStatus,
   fetchBespokeInquiries,
   fetchOrders,
   removeProduct,
   saveStoreSettings,
+  seedStarterCatalog,
+  signInAdmin,
+  signOutAdmin,
   updateInquiryStatus,
   updateOrderStatus,
   uploadProductPhoto,
@@ -87,10 +91,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onExitAdmin,
 }) => {
   const [authChecking, setAuthChecking] = useState(true);
-  const [authMode, setAuthMode] = useState<'supabase' | 'demo'>('demo');
+  const [authMode, setAuthMode] = useState<'neon' | 'demo'>('demo');
+  const [blobReady, setBlobReady] = useState(false);
+  const [adminPasswordReady, setAdminPasswordReady] = useState(false);
   const [isAuthed, setIsAuthed] = useState(false);
-  const [adminEmail, setAdminEmail] = useState('');
-  const [loginEmail, setLoginEmail] = useState('');
+
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginBusy, setLoginBusy] = useState(false);
@@ -102,13 +107,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Product Editor Modal State
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [variantsInput, setVariantsInput] = useState('');
   const [detailsInput, setDetailsInput] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [seeding, setSeeding] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const flashNotice = (msg: string) => {
@@ -133,11 +138,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   useEffect(() => {
     let active = true;
-    checkIsLiveAdmin().then((state) => {
+    checkAdminStatus().then((state) => {
       if (!active) return;
       setAuthMode(state.mode);
+      setBlobReady(state.blobConfigured);
+      setAdminPasswordReady(state.adminConfigured);
       setIsAuthed(state.authenticated);
-      setAdminEmail(state.email || '');
       setAuthChecking(false);
       if (state.authenticated) {
         loadAdminRecords();
@@ -151,39 +157,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
-    const supabase = getSupabase();
-    if (!supabase) return;
-
     setLoginBusy(true);
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: loginEmail.trim(),
-        password: loginPassword,
-      });
-      if (error) {
-        setLoginError(error.message);
-        return;
-      }
-      const state = await checkIsLiveAdmin();
-      if (!state.authenticated) {
-        await supabase.auth.signOut();
-        setLoginError('This account is not listed in the NEVORA admin_users allowlist.');
-        return;
-      }
+      await signInAdmin(loginPassword);
       setIsAuthed(true);
-      setAdminEmail(state.email || loginEmail.trim());
+      setLoginPassword('');
       await loadAdminRecords();
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Incorrect studio passcode.');
     } finally {
       setLoginBusy(false);
     }
   };
 
   const handleSignOut = async () => {
-    const supabase = getSupabase();
-    if (supabase) {
-      await supabase.auth.signOut();
+    if (authMode === 'neon') {
+      await signOutAdmin().catch(() => {});
       setIsAuthed(false);
-      setAdminEmail('');
     } else {
       onExitAdmin();
     }
@@ -204,7 +194,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       const url = await uploadProductPhoto(file);
       setEditingProduct({ ...editingProduct, image: url });
-      flashNotice('Product photo uploaded.');
+      flashNotice(blobReady ? 'Uploaded to Vercel Blob storage.' : 'Photo loaded into preview.');
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Photo upload failed.');
     } finally {
@@ -287,6 +277,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleSeedStarter = async () => {
+    setSeeding(true);
+    setErrorMessage(null);
+    try {
+      const loaded = await seedStarterCatalog();
+      onCatalogChange(loaded);
+      flashNotice(`Loaded ${loaded.length} starter NEVORA pieces into Neon Postgres.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to seed starter catalog.');
+    } finally {
+      setSeeding(false);
+    }
+  };
+
   const handleOrderUpdate = async (
     orderId: string,
     updates: { paymentStatus?: PaymentStatus; fulfillmentStatus?: FulfillmentStatus }
@@ -325,7 +329,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   // ============================================================================
-  // Loading / Auth Gate
+  // Loading / Passcode Auth Gate
   // ============================================================================
   if (authChecking) {
     return (
@@ -337,56 +341,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     );
   }
 
-  if (authMode === 'supabase' && !isAuthed) {
+  if (authMode === 'neon' && !isAuthed) {
     return (
       <div className="min-h-screen bg-alabaster flex flex-col items-center justify-center px-5 py-12">
         <div className="w-full max-w-md bg-porcelain border border-stone-200 p-8 sm:p-10 shadow-sm">
           <div className="text-center mb-8">
             <NevoraLogo size="md" />
-            <p className="mt-4 text-[10px] uppercase tracking-[0.24em] text-gold-600">
-              Studio Administration
+            <p className="mt-4 text-[10px] uppercase tracking-[0.24em] text-gold-600 inline-flex items-center gap-1.5">
+              <Lock className="w-3 h-3" />
+              <span>Studio Administration</span>
             </p>
           </div>
 
-          <form onSubmit={handleSignIn} className="space-y-4">
-            <div>
-              <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
-                Admin Email
-              </label>
-              <input
-                required
-                type="email"
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="founder@nevora.ng"
-                className="w-full bg-alabaster border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian focus:outline-none focus:border-obsidian"
-              />
+          {!adminPasswordReady ? (
+            <div className="p-4 bg-gold-100/70 border border-gold-300/70 text-xs text-stone-700 leading-relaxed mb-5">
+              Set <code className="bg-porcelain px-1 py-0.5 border">ADMIN_PASSWORD</code> in{' '}
+              <strong>Vercel → Project Settings → Environment Variables</strong> and redeploy to
+              unlock Studio Admin.
             </div>
+          ) : (
+            <form onSubmit={handleSignIn} className="space-y-4">
+              <div>
+                <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
+                  Studio Passcode
+                </label>
+                <input
+                  required
+                  type="password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="Enter admin password"
+                  className="w-full bg-alabaster border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian focus:outline-none focus:border-obsidian"
+                />
+              </div>
 
-            <div>
-              <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
-                Password
-              </label>
-              <input
-                required
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full bg-alabaster border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian focus:outline-none focus:border-obsidian"
-              />
-            </div>
+              {loginError && <p className="text-xs text-red-700">{loginError}</p>}
 
-            {loginError && <p className="text-xs text-red-700">{loginError}</p>}
-
-            <button
-              type="submit"
-              disabled={loginBusy}
-              className="w-full h-12 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors disabled:opacity-60"
-            >
-              {loginBusy ? 'Signing In…' : 'Sign In to Studio'}
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={loginBusy}
+                className="w-full h-12 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors disabled:opacity-60"
+              >
+                {loginBusy ? 'Verifying…' : 'Enter Studio Admin'}
+              </button>
+            </form>
+          )}
 
           <button
             type="button"
@@ -403,7 +402,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const totalRevenue = orders.reduce((s, o) => s + o.total, 0);
   const dailyDealsCount = products.filter((p) => p.isDailyDeal).length;
-  const openOrdersCount = orders.filter((o) => o.fulfillmentStatus !== 'delivered' && o.fulfillmentStatus !== 'cancelled').length;
+  const openOrdersCount = orders.filter(
+    (o) => o.fulfillmentStatus !== 'delivered' && o.fulfillmentStatus !== 'cancelled'
+  ).length;
 
   return (
     <div className="min-h-screen bg-alabaster text-obsidian flex flex-col">
@@ -414,12 +415,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <NevoraLogo variant="light" size="sm" />
             <div className="hidden sm:block h-6 w-px bg-stone-700" />
             <div className="hidden sm:block">
-              <p className="text-[10px] uppercase tracking-[0.22em] text-gold-300">
-                Studio Admin
-              </p>
+              <p className="text-[10px] uppercase tracking-[0.22em] text-gold-300">Studio Admin</p>
               <p className="text-[11px] text-stone-400">
-                {isSupabaseConfigured()
-                  ? `Supabase Connected · ${adminEmail}`
+                {authMode === 'neon'
+                  ? `Vercel + Neon Postgres Live${blobReady ? ' · Blob Storage Active' : ''}`
                   : 'Interactive Demo Mode (Browser Storage)'}
               </p>
             </div>
@@ -435,7 +434,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <span>View Storefront</span>
             </button>
 
-            {authMode === 'supabase' && (
+            {authMode === 'neon' && (
               <button
                 type="button"
                 onClick={handleSignOut}
@@ -450,19 +449,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </header>
 
-      {/* Demo mode notice */}
-      {!isSupabaseConfigured() && (
+      {/* Demo mode banner */}
+      {authMode === 'demo' && (
         <div className="bg-gold-100/80 border-b border-gold-300/60 px-5 py-2.5 text-center text-xs text-stone-800">
           <span className="font-medium text-obsidian">Interactive Admin Preview:</span> Changes save
-          instantly in this browser so you can test and demo live. Add{' '}
+          instantly in this browser so you can demo live. Attach <strong>Neon Postgres</strong> &amp;{' '}
+          <strong>Vercel Blob</strong> in <strong>Vercel → Storage</strong> + set{' '}
           <code className="text-[11px] bg-porcelain px-1.5 py-0.5 border border-stone-200">
-            VITE_SUPABASE_URL
+            ADMIN_PASSWORD
           </code>{' '}
-          &amp;{' '}
-          <code className="text-[11px] bg-porcelain px-1.5 py-0.5 border border-stone-200">
-            VITE_SUPABASE_ANON_KEY
-          </code>{' '}
-          in Vercel to sync live across all devices.
+          to go live across all devices.
         </div>
       )}
 
@@ -523,14 +519,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           {tab === 'products' && (
-            <button
-              type="button"
-              onClick={() => openEditor()}
-              className="px-5 py-2.5 bg-obsidian text-alabaster text-[10px] uppercase tracking-[0.2em] hover:bg-gold-600 transition-colors inline-flex items-center gap-2"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add New Product</span>
-            </button>
+            <div className="flex items-center gap-2.5">
+              {products.length === 0 && (
+                <button
+                  type="button"
+                  disabled={seeding}
+                  onClick={handleSeedStarter}
+                  className="px-4 py-2.5 border border-obsidian text-obsidian text-[10px] uppercase tracking-[0.2em] hover:bg-stone-100 transition-colors inline-flex items-center gap-2"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>{seeding ? 'Loading…' : 'Load 8 Starter Pieces'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openEditor()}
+                className="px-5 py-2.5 bg-obsidian text-alabaster text-[10px] uppercase tracking-[0.2em] hover:bg-gold-600 transition-colors inline-flex items-center gap-2"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add New Product</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -552,101 +561,129 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ============================================================ */}
         {tab === 'products' && (
           <div className="space-y-4">
-            {products.map((product) => (
-              <div
-                key={product.id}
-                className="bg-porcelain border border-stone-200 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                <div className="flex items-center gap-4 min-w-0">
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 bg-stone-100 shrink-0 overflow-hidden">
-                    <img
-                      src={product.image}
-                      alt={product.name}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[10px] uppercase tracking-[0.16em] text-stone-500">
-                        {product.category}
-                      </span>
-                      {product.isDailyDeal && (
-                        <span className="px-2 py-0.5 bg-gold-100 text-gold-700 text-[9px] uppercase tracking-[0.16em] font-medium">
-                          {product.dealLabel || 'Daily Deal'}
-                        </span>
-                      )}
-                      {product.inStock === false && (
-                        <span className="px-2 py-0.5 bg-obsidian text-alabaster text-[9px] uppercase tracking-[0.16em]">
-                          Sold Out
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="font-serif text-xl text-obsidian truncate mt-0.5">
-                      {product.name}
-                    </h3>
-                    <div className="flex items-center gap-2.5 mt-1 text-xs">
-                      <span className="font-medium text-obsidian">
-                        {formatNaira(product.price)}
-                      </span>
-                      {product.compareAtPrice && product.compareAtPrice > product.price && (
-                        <span className="text-stone-400 line-through">
-                          {formatNaira(product.compareAtPrice)}
-                        </span>
-                      )}
-                      <span className="text-stone-400">·</span>
-                      <span className="text-stone-500 truncate">
-                        {product.variants.join(', ')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+            {products.length === 0 ? (
+              <div className="bg-porcelain border border-stone-200 py-16 px-6 text-center">
+                <Package className="w-7 h-7 stroke-[1.2] text-stone-400 mx-auto mb-3" />
+                <p className="font-serif text-2xl text-obsidian">Your Neon catalog is ready</p>
+                <p className="mt-1.5 text-xs text-stone-500 max-w-md mx-auto">
+                  Start fresh by adding her first product, or import the 8 starter NEVORA pieces
+                  in one click so she can edit them directly.
+                </p>
+                <div className="mt-6 flex flex-wrap justify-center gap-3">
                   <button
                     type="button"
-                    onClick={() => handleQuickToggle(product, 'isDailyDeal')}
-                    className={`px-3 py-2 text-[10px] uppercase tracking-[0.16em] border transition-colors inline-flex items-center gap-1.5 ${
-                      product.isDailyDeal
-                        ? 'border-gold-500 bg-gold-100/70 text-gold-700 font-medium'
-                        : 'border-stone-300 text-stone-600 hover:border-obsidian'
-                    }`}
+                    disabled={seeding}
+                    onClick={handleSeedStarter}
+                    className="px-6 py-3 border border-obsidian text-obsidian text-[11px] uppercase tracking-[0.2em] hover:bg-stone-100 transition-colors"
                   >
-                    <Tag className="w-3 h-3" />
-                    <span>{product.isDailyDeal ? 'Daily Deal On' : 'Set Daily Deal'}</span>
+                    {seeding ? 'Importing…' : 'Load 8 Starter Pieces'}
                   </button>
-
                   <button
                     type="button"
-                    onClick={() => handleQuickToggle(product, 'inStock')}
-                    className={`px-3 py-2 text-[10px] uppercase tracking-[0.16em] border transition-colors ${
-                      product.inStock === false
-                        ? 'border-obsidian bg-obsidian text-alabaster'
-                        : 'border-stone-300 text-stone-600 hover:border-obsidian'
-                    }`}
+                    onClick={() => openEditor()}
+                    className="px-7 py-3 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.2em] hover:bg-gold-600 transition-colors"
                   >
-                    {product.inStock === false ? 'Mark In Stock' : 'Mark Sold Out'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => openEditor(product)}
-                    className="p-2 border border-stone-300 text-stone-700 hover:border-obsidian hover:text-obsidian transition-colors"
-                    aria-label={`Edit ${product.name}`}
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteProduct(product)}
-                    className="p-2 border border-stone-300 text-stone-500 hover:border-red-600 hover:text-red-600 transition-colors"
-                    aria-label={`Delete ${product.name}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    Add First Product
                   </button>
                 </div>
               </div>
-            ))}
+            ) : (
+              products.map((product) => (
+                <div
+                  key={product.id}
+                  className="bg-porcelain border border-stone-200 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-4 min-w-0">
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 bg-stone-100 shrink-0 overflow-hidden">
+                      <img
+                        src={product.image}
+                        alt={product.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[10px] uppercase tracking-[0.16em] text-stone-500">
+                          {product.category}
+                        </span>
+                        {product.isDailyDeal && (
+                          <span className="px-2 py-0.5 bg-gold-100 text-gold-700 text-[9px] uppercase tracking-[0.16em] font-medium">
+                            {product.dealLabel || 'Daily Deal'}
+                          </span>
+                        )}
+                        {product.inStock === false && (
+                          <span className="px-2 py-0.5 bg-obsidian text-alabaster text-[9px] uppercase tracking-[0.16em]">
+                            Sold Out
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-serif text-xl text-obsidian truncate mt-0.5">
+                        {product.name}
+                      </h3>
+                      <div className="flex items-center gap-2.5 mt-1 text-xs">
+                        <span className="font-medium text-obsidian">
+                          {formatNaira(product.price)}
+                        </span>
+                        {product.compareAtPrice && product.compareAtPrice > product.price && (
+                          <span className="text-stone-400 line-through">
+                            {formatNaira(product.compareAtPrice)}
+                          </span>
+                        )}
+                        <span className="text-stone-400">·</span>
+                        <span className="text-stone-500 truncate">
+                          {product.variants.join(', ')}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleQuickToggle(product, 'isDailyDeal')}
+                      className={`px-3 py-2 text-[10px] uppercase tracking-[0.16em] border transition-colors inline-flex items-center gap-1.5 ${
+                        product.isDailyDeal
+                          ? 'border-gold-500 bg-gold-100/70 text-gold-700 font-medium'
+                          : 'border-stone-300 text-stone-600 hover:border-obsidian'
+                      }`}
+                    >
+                      <Tag className="w-3 h-3" />
+                      <span>{product.isDailyDeal ? 'Daily Deal On' : 'Set Daily Deal'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleQuickToggle(product, 'inStock')}
+                      className={`px-3 py-2 text-[10px] uppercase tracking-[0.16em] border transition-colors ${
+                        product.inStock === false
+                          ? 'border-obsidian bg-obsidian text-alabaster'
+                          : 'border-stone-300 text-stone-600 hover:border-obsidian'
+                      }`}
+                    >
+                      {product.inStock === false ? 'Mark In Stock' : 'Mark Sold Out'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openEditor(product)}
+                      className="p-2 border border-stone-300 text-stone-700 hover:border-obsidian hover:text-obsidian transition-colors"
+                      aria-label={`Edit ${product.name}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteProduct(product)}
+                      className="p-2 border border-stone-300 text-stone-500 hover:border-red-600 hover:text-red-600 transition-colors"
+                      aria-label={`Delete ${product.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         )}
 
@@ -675,11 +712,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pb-5 border-b border-stone-200">
                       <div>
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="font-serif text-2xl text-obsidian">{order.orderRef}</span>
+                          <span className="font-serif text-2xl text-obsidian">
+                            {order.orderRef}
+                          </span>
                           <span className="text-[10px] uppercase tracking-[0.16em] px-2.5 py-0.5 bg-stone-100 text-stone-700">
                             {order.paymentMethod === 'paystack' ? 'Paystack' : 'WhatsApp Concierge'}
                           </span>
-                          <span className="text-xs text-stone-400">{formatDate(order.createdAt)}</span>
+                          <span className="text-xs text-stone-400">
+                            {formatDate(order.createdAt)}
+                          </span>
                         </div>
                         <p className="mt-1.5 text-xs text-stone-700">
                           <span className="font-medium text-obsidian">{order.customerName}</span> ·{' '}
@@ -741,10 +782,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <div className="pt-4 grid grid-cols-1 md:grid-cols-12 gap-5">
                       <div className="md:col-span-8 space-y-2.5">
                         {order.items.map((item, idx) => (
-                          <div key={`${order.id}-${idx}`} className="flex items-center justify-between text-xs">
+                          <div
+                            key={`${order.id}-${idx}`}
+                            className="flex items-center justify-between text-xs"
+                          >
                             <span className="text-stone-700">
-                              <span className="text-obsidian font-medium">{item.name}</span> ({item.variant}) ×{' '}
-                              {item.quantity}
+                              <span className="text-obsidian font-medium">{item.name}</span> (
+                              {item.variant}) × {item.quantity}
                             </span>
                             <span className="text-obsidian">
                               {formatNaira(item.unitPrice * item.quantity)}
@@ -774,7 +818,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <div className="flex justify-between text-stone-500">
                           <span>Delivery</span>
                           <span>
-                            {order.shippingFee === 0 ? 'Complimentary' : formatNaira(order.shippingFee)}
+                            {order.shippingFee === 0
+                              ? 'Complimentary'
+                              : formatNaira(order.shippingFee)}
                           </span>
                         </div>
                         <div className="flex justify-between pt-2 border-t border-stone-200 text-sm font-medium text-obsidian">
@@ -853,7 +899,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             className="max-w-2xl bg-porcelain border border-stone-200 p-6 sm:p-8 space-y-6"
           >
             <div>
-              <h3 className="font-serif text-2xl text-obsidian">Storefront &amp; Delivery Settings</h3>
+              <h3 className="font-serif text-2xl text-obsidian">
+                Storefront &amp; Delivery Settings
+              </h3>
               <p className="mt-1 text-xs text-stone-500">
                 Update announcement banner copy, WhatsApp concierge contact, and Lagos delivery
                 pricing live without code changes.
@@ -1029,7 +1077,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
                 <div className="flex-1 w-full space-y-2.5">
                   <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500">
-                    Product Photo
+                    Product Photo {blobReady ? '(Vercel Blob)' : ''}
                   </label>
                   <div className="flex flex-wrap gap-2.5">
                     <input
