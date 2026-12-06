@@ -13,6 +13,7 @@ interface CartDrawerProps {
   items: CartItem[];
   giftWrap: boolean;
   giftNote: string;
+  freeDeliveryThreshold?: number;
   checkingOut?: boolean;
   checkoutError?: string | null;
   onClose: () => void;
@@ -28,6 +29,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   items,
   giftWrap,
   giftNote,
+  freeDeliveryThreshold = FREE_DELIVERY_THRESHOLD,
   checkingOut = false,
   checkoutError = null,
   onClose,
@@ -72,8 +74,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
     return sum;
   }, 0);
-  const remainingForFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD - subtotal);
-  const progressPct = Math.min(100, (subtotal / FREE_DELIVERY_THRESHOLD) * 100);
+  const remainingForFreeDelivery = Math.max(0, freeDeliveryThreshold - subtotal);
+  const progressPct =
+    freeDeliveryThreshold > 0
+      ? Math.min(100, (subtotal / freeDeliveryThreshold) * 100)
+      : 100;
 
   return (
     <div

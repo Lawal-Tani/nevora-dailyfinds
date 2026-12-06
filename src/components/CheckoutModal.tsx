@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { Check, Copy, CreditCard, Lock, MessageCircle, X } from 'lucide-react';
+import { Check, Copy, CreditCard, ExternalLink, Lock, MessageCircle, X } from 'lucide-react';
+import { formatNaira } from '../data/products';
 import {
-  DELIVERY_ZONES,
-  FREE_DELIVERY_THRESHOLD,
-  formatNaira,
-} from '../data/products';
+  DEFAULT_STORE_SETTINGS,
+  StoreSettings,
+  buildDeliveryZones,
+  submitOrder,
+} from '../lib/storeApi';
 import { CartItem } from './CartDrawer';
 import { NevoraLogo } from './NevoraLogo';
 
@@ -13,6 +15,7 @@ interface CheckoutModalProps {
   items: CartItem[];
   giftWrap: boolean;
   giftNote: string;
+  settings?: StoreSettings;
   onClose: () => void;
   onOrderComplete: () => void;
 }
@@ -22,23 +25,34 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   items,
   giftWrap,
   giftNote,
+  settings = DEFAULT_STORE_SETTINGS,
   onClose,
   onOrderComplete,
 }) => {
+  const deliveryZones = buildDeliveryZones(settings);
+
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
-  const [zoneId, setZoneId] = useState(DELIVERY_ZONES[0].id);
+  const [zoneId, setZoneId] = useState(deliveryZones[0].id);
   const [paymentMethod, setPaymentMethod] = useState<'paystack' | 'whatsapp'>('paystack');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [orderRef, setOrderRef] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
 
   if (!open) return null;
 
-  const subtotal = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
-  const selectedZone = DELIVERY_ZONES.find((z) => z.id === zoneId) ?? DELIVERY_ZONES[0];
-  const qualifiesForFreeIsland = selectedZone.id === 'island' && subtotal >= FREE_DELIVERY_THRESHOLD;
+  const getItemUnitPrice = (item: CartItem) => {
+    const matched = item.product.variantDetails?.find((v) => v.title === item.variant);
+    return matched ? matched.price : item.product.price;
+  };
+
+  const subtotal = items.reduce((sum, item) => sum + getItemUnitPrice(item) * item.quantity, 0);
+  const selectedZone = deliveryZones.find((z) => z.id === zoneId) ?? deliveryZones[0];
+  const qualifiesForFreeIsland =
+    selectedZone.id === 'island' && subtotal >= settings.freeDeliveryThreshold;
   const shippingFee = qualifiesForFreeIsland ? 0 : selectedZone.fee;
   const total = subtotal + shippingFee;
 
@@ -53,7 +67,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       ...items.map(
         (i) =>
           `• ${i.product.name} (${i.variant}) × ${i.quantity} — ${formatNaira(
-            i.product.price * i.quantity
+            getItemUnitPrice(i) * i.quantity
           )}`
       ),
       '',
@@ -64,10 +78,44 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     return lines.join('\n');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitting(true);
+    setSubmitError(null);
     const ref = `NEV-${Math.floor(100000 + Math.random() * 900000)}`;
-    setOrderRef(ref);
+
+    try {
+      await submitOrder({
+        orderRef: ref,
+        customerName: fullName.trim(),
+        customerEmail: email.trim(),
+        customerPhone: phone.trim(),
+        deliveryZoneId: selectedZone.id,
+        deliveryZoneLabel: selectedZone.label,
+        deliveryAddress: zoneId === 'pickup' ? 'Lagos Studio Collection' : address.trim(),
+        items: items.map((i) => ({
+          productId: i.product.id,
+          name: i.product.name,
+          variant: i.variant,
+          quantity: i.quantity,
+          unitPrice: getItemUnitPrice(i),
+          image: i.product.image,
+        })),
+        giftWrap,
+        giftNote: giftWrap ? giftNote.trim() : '',
+        subtotal,
+        shippingFee,
+        total,
+        paymentMethod,
+      });
+      setOrderRef(ref);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Unable to save your order right now. Please retry.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleDone = () => {
@@ -76,6 +124,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setEmail('');
     setPhone('');
     setAddress('');
+    setSubmitError(null);
     onOrderComplete();
     onClose();
   };
@@ -90,6 +139,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       // Clipboard API unavailable in restricted context
     }
   };
+
+  const cleanWaNumber = settings.whatsappNumber.replace(/[^\d]/g, '');
+  const whatsappDirectUrl =
+    orderRef && cleanWaNumber
+      ? `https://wa.me/${cleanWaNumber}?text=${encodeURIComponent(buildOrderSummaryText(orderRef))}`
+      : null;
 
   return (
     <div
@@ -135,8 +190,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </h2>
             <p className="mt-3 text-sm text-stone-600 leading-relaxed">
               {paymentMethod === 'whatsapp'
-                ? 'Your selection has been reserved. Copy your order summary below to send directly to our Lagos concierge on WhatsApp or Instagram (@nevora.ng).'
-                : 'Your order is confirmed and being thoughtfully prepared at our Lagos studio. A receipt and courier tracking link have been sent to your email.'}
+                ? 'Your order has been logged with our Lagos studio. Send or copy your order summary below to finalize directly with our WhatsApp concierge (@nevora.ng).'
+                : 'Your order has been recorded and is being thoughtfully prepared at our Lagos studio. You will receive payment and courier updates shortly.'}
             </p>
 
             <div className="mt-7 p-5 bg-stone-50 border border-stone-200 text-left text-xs text-stone-700 space-y-2">
@@ -160,7 +215,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
             </div>
 
-            <div className="mt-7 flex flex-col sm:flex-row gap-3 justify-center">
+            <div className="mt-7 flex flex-col sm:flex-row flex-wrap gap-3 justify-center">
+              {whatsappDirectUrl && (
+                <a
+                  href={whatsappDirectUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-6 py-3 border border-gold-500 text-gold-700 text-[11px] uppercase tracking-[0.2em] hover:bg-gold-100/60 transition-colors inline-flex items-center justify-center gap-2"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open WhatsApp</span>
+                </a>
+              )}
               {paymentMethod === 'whatsapp' && (
                 <button
                   type="button"
@@ -232,8 +298,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <div>
                 <h3 className="font-serif text-2xl text-obsidian">Delivery &amp; Dispatch</h3>
                 <div className="mt-4 space-y-2.5">
-                  {DELIVERY_ZONES.map((zone) => {
-                    const isFree = zone.id === 'island' && subtotal >= FREE_DELIVERY_THRESHOLD;
+                  {deliveryZones.map((zone) => {
+                    const isFree =
+                      zone.id === 'island' && subtotal >= settings.freeDeliveryThreshold;
                     const active = zoneId === zone.id;
                     return (
                       <label
@@ -346,7 +413,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         </p>
                       </div>
                       <span className="text-xs text-obsidian">
-                        {formatNaira(item.product.price * item.quantity)}
+                        {formatNaira(getItemUnitPrice(item) * item.quantity)}
                       </span>
                     </div>
                   ))}
@@ -382,11 +449,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
 
               <div className="mt-8">
+                {submitError && <p className="text-xs text-red-700 mb-3">{submitError}</p>}
                 <button
                   type="submit"
-                  className="w-full h-12 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors duration-300"
+                  disabled={submitting}
+                  className="w-full h-12 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors duration-300 disabled:opacity-60"
                 >
-                  {paymentMethod === 'whatsapp'
+                  {submitting
+                    ? 'Placing Order…'
+                    : paymentMethod === 'whatsapp'
                     ? `Reserve & Send Summary — ${formatNaira(total)}`
                     : `Complete Order — ${formatNaira(total)}`}
                 </button>

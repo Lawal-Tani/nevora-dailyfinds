@@ -18,9 +18,15 @@ import {
 } from './data/products';
 import {
   createShopifyCheckoutUrl,
-  fetchShopifyProducts,
   isShopifyConfigured,
 } from './lib/shopify';
+import {
+  DEFAULT_STORE_SETTINGS,
+  StoreSettings,
+  fetchCatalog,
+  fetchStoreSettings,
+  subscribeNewsletter,
+} from './lib/storeApi';
 import { Header } from './components/Header';
 import { NevoraEmblem, NevoraLogo } from './components/NevoraLogo';
 import { ProductCard } from './components/ProductCard';
@@ -29,6 +35,7 @@ import { CartDrawer, CartItem } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
 import { SearchOverlay } from './components/SearchOverlay';
 import { BespokeModal } from './components/BespokeModal';
+import { AdminDashboard } from './components/AdminDashboard';
 
 type SortOption = 'featured' | 'deals-first' | 'price-asc' | 'price-desc' | 'alpha-asc';
 type PriceBand = 'all' | 'under-40' | '40-70' | 'over-70';
@@ -56,7 +63,11 @@ function useMidnightCountdown() {
 }
 
 export default function App() {
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    window.location.pathname.startsWith('/admin')
+  );
   const [catalog, setCatalog] = useState<Product[]>(PRODUCTS);
+  const [storeSettings, setStoreSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [activeCategory, setActiveCategory] = useState<Category>('All');
   const [dealsOnly, setDealsOnly] = useState(false);
   const [priceBand, setPriceBand] = useState<PriceBand>('all');
@@ -88,17 +99,36 @@ export default function App() {
 
   const countdown = useMidnightCountdown();
 
+  const navigateRoute = (path: '/' | '/admin') => {
+    window.history.pushState({}, '', path);
+    setIsAdminRoute(path.startsWith('/admin'));
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
   useEffect(() => {
-    if (!isShopifyConfigured()) return;
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [isAdminRoute]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setIsAdminRoute(window.location.pathname.startsWith('/admin'));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
     let active = true;
-    fetchShopifyProducts()
-      .then((liveProducts) => {
-        if (active && liveProducts.length > 0) {
-          setCatalog(liveProducts);
+    Promise.all([fetchCatalog(), fetchStoreSettings()])
+      .then(([{ products: loadedProducts }, loadedSettings]) => {
+        if (!active) return;
+        if (loadedProducts.length > 0) {
+          setCatalog(loadedProducts);
         }
+        setStoreSettings(loadedSettings);
       })
       .catch(() => {
-        // Gracefully keep curated fallback catalog if Shopify fetch fails
+        // Keep curated fallback catalog cleanly
       });
     return () => {
       active = false;
@@ -278,16 +308,34 @@ export default function App() {
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const handleNewsletterSubmit = (e: React.FormEvent) => {
+  const handleNewsletterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newsletterEmail.trim()) return;
+    try {
+      await subscribeNewsletter(newsletterEmail);
+    } catch {
+      // Softly succeed UI even if duplicate email
+    }
     setNewsletterJoined(true);
     setNewsletterEmail('');
   };
 
+  if (isAdminRoute) {
+    return (
+      <AdminDashboard
+        products={catalog}
+        settings={storeSettings}
+        onCatalogChange={setCatalog}
+        onSettingsChange={setStoreSettings}
+        onExitAdmin={() => navigateRoute('/')}
+      />
+    );
+  }
+
   return (
     <div id="top" className="min-h-screen bg-alabaster text-obsidian flex flex-col">
       <Header
+        announcementText={storeSettings.announcementText}
         bagCount={bagCount}
         savedCount={savedIds.length}
         activeCategory={activeCategory}
@@ -1108,9 +1156,18 @@ export default function App() {
 
           <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-stone-500">
             <p>© {new Date().getFullYear()} NEVORA. All rights reserved.</p>
-            <p className="tracking-[0.18em] uppercase text-[10px]">
-              Home · Party · Lifestyle — Lagos
-            </p>
+            <div className="flex items-center gap-5">
+              <p className="tracking-[0.18em] uppercase text-[10px]">
+                Home · Party · Lifestyle — Lagos
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateRoute('/admin')}
+                className="text-[10px] uppercase tracking-[0.18em] text-stone-500 hover:text-gold-300 transition-colors"
+              >
+                Studio Admin
+              </button>
+            </div>
           </div>
         </div>
       </footer>
@@ -1131,6 +1188,7 @@ export default function App() {
         items={cartItems}
         giftWrap={giftWrap}
         giftNote={giftNote}
+        freeDeliveryThreshold={storeSettings.freeDeliveryThreshold}
         checkingOut={checkingOutShopify}
         checkoutError={checkoutError}
         onClose={() => {
@@ -1149,6 +1207,7 @@ export default function App() {
         items={cartItems}
         giftWrap={giftWrap}
         giftNote={giftNote}
+        settings={storeSettings}
         onClose={() => setCheckoutOpen(false)}
         onOrderComplete={() => {
           setCartItems([]);

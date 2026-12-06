@@ -4,6 +4,7 @@ import { NevoraLogo } from './NevoraLogo';
 import { Category } from '../data/products';
 
 interface HeaderProps {
+  announcementText?: string;
   bagCount: number;
   savedCount: number;
   activeCategory: Category;
@@ -18,6 +19,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
+  announcementText = 'Daily Deals Live — Up to 20% Off Selected Finds',
   bagCount,
   savedCount,
   dealsOnly,
@@ -68,7 +70,7 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="sticky top-0 z-40 w-full">
       {/* Understated announcement ribbon */}
       <div className="bg-obsidian text-alabaster/90 px-4 py-2 text-center text-[10px] sm:text-[11px] tracking-[0.2em] uppercase">
-        <span>Daily Deals Live — Up to 20% Off Selected Finds</span>
+        <span>{announcementText}</span>
         <span className="mx-3 text-gold-300 hidden sm:inline">·</span>
         <span className="hidden sm:inline">Same-Day Lagos Island Dispatch</span>
       </div>

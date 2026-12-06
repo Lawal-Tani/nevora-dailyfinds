@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { submitBespokeInquiry } from '../lib/storeApi';
 
 interface BespokeModalProps {
   open: boolean;
@@ -12,13 +13,30 @@ export const BespokeModal: React.FC<BespokeModalProps> = ({ open, onClose }) => 
   const [occasion, setOccasion] = useState('Corporate / Client Gifting');
   const [quantity, setQuantity] = useState('15 – 50 boxes');
   const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
   if (!open) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      await submitBespokeInquiry({
+        name: name.trim(),
+        contact: email.trim(),
+        occasion,
+        quantity,
+        notes: notes.trim(),
+      });
+      setSubmitted(true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to submit inquiry right now.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const resetAndClose = () => {
@@ -160,11 +178,14 @@ export const BespokeModal: React.FC<BespokeModalProps> = ({ open, onClose }) => 
                 />
               </div>
 
+              {errorMsg && <p className="text-xs text-red-700">{errorMsg}</p>}
+
               <button
                 type="submit"
-                className="w-full h-12 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors duration-300"
+                disabled={submitting}
+                className="w-full h-12 bg-obsidian text-alabaster text-[11px] uppercase tracking-[0.22em] hover:bg-gold-600 transition-colors duration-300 disabled:opacity-60"
               >
-                Request Private Consultation
+                {submitting ? 'Sending Request…' : 'Request Private Consultation'}
               </button>
             </form>
           </>
