@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { ensureSchema, getSql, isDatabaseConfigured } from './_lib/db';
-import { requireAdmin } from './_lib/auth';
+import { ensureSchema, getSql, isDatabaseConfigured } from './_lib/db.js';
+import { requireAdmin } from './_lib/auth.js';
 
 const VALID_STATUSES = new Set(['new', 'contacted', 'booked', 'archived']);
 

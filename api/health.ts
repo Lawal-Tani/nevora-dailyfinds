@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { isDatabaseConfigured } from './_lib/db';
-import { isAdminPasswordConfigured } from './_lib/auth';
+import { isDatabaseConfigured } from './_lib/db.js';
+import { isAdminPasswordConfigured } from './_lib/auth.js';
 
 export default function handler(_req: VercelRequest, res: VercelResponse) {
   return res.status(200).json({
