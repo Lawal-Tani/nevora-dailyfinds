@@ -3,8 +3,6 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { ensureSchema, getSql, isDatabaseConfigured } from './_lib/db.js';
 import { requireAdmin } from './_lib/auth.js';
 
-const VALID_CATEGORIES = new Set(['Home Essentials', 'Party Supplies', 'Curated Gifts']);
-
 function mapRow(row: Record<string, unknown>) {
   return {
     id: String(row.id),
@@ -48,11 +46,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const body = req.body || {};
       const name = String(body.name || '').trim();
-      const category = String(body.category || 'Home Essentials');
+      const category = String(body.category || 'Home Essentials').trim().slice(0, 60);
       if (!name) return res.status(400).json({ error: 'Product title is required.' });
-      if (!VALID_CATEGORIES.has(category)) {
-        return res.status(400).json({ error: 'Invalid category.' });
-      }
+      if (!category) return res.status(400).json({ error: 'Category is required.' });
 
       const id =
         String(body.id || '').trim() ||

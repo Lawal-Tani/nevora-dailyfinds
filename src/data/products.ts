@@ -1,4 +1,14 @@
-export type Category = 'All' | 'Home Essentials' | 'Party Supplies' | 'Curated Gifts';
+export type Category = string;
+
+export const DEFAULT_CATEGORIES = [
+  'Home Essentials',
+  'Party Supplies',
+  'Curated Gifts',
+  'Apparel & Loungewear',
+  'Fragrance',
+  'Tableware',
+  'Accessories',
+];
 
 export interface ProductVariant {
   id: string;
@@ -13,7 +23,7 @@ export interface Product {
   handle?: string;
   name: string;
   subtitle: string;
-  category: Exclude<Category, 'All'>;
+  category: string;
   price: number;
   compareAtPrice?: number;
   isDailyDeal?: boolean;

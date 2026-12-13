@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Heart, Tag } from 'lucide-react';
 import { Product, formatNaira, getSavingsPercent } from '../data/products';
 
@@ -7,7 +7,7 @@ interface ProductCardProps {
   isSaved: boolean;
   onInspect: (product: Product) => void;
   onToggleSave: (productId: string) => void;
-  onQuickAdd: (product: Product) => void;
+  onQuickAdd: (product: Product, variant?: string) => void;
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({
@@ -17,14 +17,22 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onToggleSave,
   onQuickAdd,
 }) => {
-  const hasVariants = product.variants.length > 1;
+  const [selectedVariant, setSelectedVariant] = useState<string>(product.variants[0] || 'Standard');
+
+  useEffect(() => {
+    setSelectedVariant(product.variants[0] || 'Standard');
+  }, [product.id, product.variants]);
+
+  const showVariantChips =
+    product.variants.length > 1 ||
+    (product.variants.length === 1 && product.variants[0].toLowerCase() !== 'standard');
   const isDiscounted = Boolean(product.compareAtPrice && product.compareAtPrice > product.price);
   const pctOff = getSavingsPercent(product);
   const soldOut = product.inStock === false;
 
   return (
     <article className="group flex flex-col h-full">
-      {/* Uniform 1:1 / clean editorial square-portrait studio frame */}
+      {/* Uniform 1:1 clean editorial square studio frame */}
       <div className="relative aspect-square bg-stone-100 overflow-hidden">
         <button
           type="button"
@@ -53,7 +61,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           />
         </button>
 
-        {/* Signature bottom-left Deal / Sold Out badge (clean luxury homage to reference) */}
+        {/* Signature bottom-left Deal / Sold Out badge */}
         {soldOut ? (
           <div className="pointer-events-none absolute bottom-3 left-3 bg-obsidian text-alabaster px-3 py-1 text-[9px] uppercase tracking-[0.2em]">
             Sold Out
@@ -72,7 +80,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         ) : null}
       </div>
 
-      {/* Product Copy & Pricing */}
+      {/* Product Copy, Sizes & Pricing */}
       <div className="mt-4 flex flex-col flex-1 justify-between">
         <div>
           <p className="text-[10px] uppercase tracking-[0.18em] text-stone-500">
@@ -90,6 +98,29 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <p className="mt-1 text-xs text-stone-500 font-light line-clamp-2 leading-relaxed">
             {product.subtitle}
           </p>
+
+          {/* Compact interactive sizes / options selector right on the card */}
+          {showVariantChips && !soldOut && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {product.variants.slice(0, 6).map((variant) => {
+                const active = selectedVariant === variant;
+                return (
+                  <button
+                    key={variant}
+                    type="button"
+                    onClick={() => setSelectedVariant(variant)}
+                    className={`min-w-[28px] px-2 py-1 text-[10px] tracking-wide border transition-colors ${
+                      active
+                        ? 'border-obsidian bg-obsidian text-alabaster font-medium'
+                        : 'border-stone-200 bg-porcelain text-stone-600 hover:border-obsidian hover:text-obsidian'
+                    }`}
+                  >
+                    {variant}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Stacked Compare-At & Current Price + Full-Width CTA */}
@@ -106,12 +137,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   </span>
                 </div>
                 <span className="text-[15px] font-medium text-obsidian tracking-wide mt-0.5">
-                  {hasVariants ? `From ${formatNaira(product.price)}` : formatNaira(product.price)}
+                  {formatNaira(product.price)}
                 </span>
               </>
             ) : (
               <span className="text-[15px] font-medium text-obsidian tracking-wide">
-                {hasVariants ? `From ${formatNaira(product.price)}` : formatNaira(product.price)}
+                {formatNaira(product.price)}
               </span>
             )}
           </div>
@@ -119,14 +150,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <button
             type="button"
             disabled={soldOut}
-            onClick={() => (hasVariants ? onInspect(product) : onQuickAdd(product))}
+            onClick={() => onQuickAdd(product, selectedVariant)}
             className={`mt-3.5 w-full h-11 text-[10px] uppercase tracking-[0.2em] font-medium transition-colors duration-300 border ${
               soldOut
                 ? 'border-stone-200 bg-stone-100 text-stone-400 cursor-not-allowed'
                 : 'border-obsidian bg-transparent text-obsidian hover:bg-obsidian hover:text-alabaster'
             }`}
           >
-            {soldOut ? 'Sold Out' : hasVariants ? 'Choose Options' : 'Add to Bag'}
+            {soldOut ? 'Sold Out' : 'Add to Bag'}
           </button>
         </div>
       </div>

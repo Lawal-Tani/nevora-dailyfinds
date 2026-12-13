@@ -27,7 +27,7 @@ export async function ensureSchema(): Promise<void> {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       subtitle TEXT NOT NULL DEFAULT '',
-      category TEXT NOT NULL CHECK (category IN ('Home Essentials', 'Party Supplies', 'Curated Gifts')),
+      category TEXT NOT NULL DEFAULT 'Home Essentials',
       price INTEGER NOT NULL CHECK (price >= 0),
       compare_at_price INTEGER CHECK (compare_at_price IS NULL OR compare_at_price >= 0),
       is_daily_deal BOOLEAN NOT NULL DEFAULT FALSE,
@@ -44,6 +44,11 @@ export async function ensureSchema(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `;
+
+  // Allow custom flexible categories on existing databases created with the initial CHECK constraint
+  await sql`
+    ALTER TABLE products DROP CONSTRAINT IF EXISTS products_category_check
   `;
 
   await sql`

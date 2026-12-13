@@ -19,7 +19,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { Category, Product, formatNaira } from '../data/products';
+import { DEFAULT_CATEGORIES, Product, formatNaira } from '../data/products';
 import { NevoraLogo } from './NevoraLogo';
 import { EmailBroadcastTab } from './EmailBroadcastTab';
 import {
@@ -117,7 +117,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [variantsInput, setVariantsInput] = useState('');
+  const [customVariantInput, setCustomVariantInput] = useState('');
   const [detailsInput, setDetailsInput] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
@@ -202,10 +202,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const openEditor = (product?: Product) => {
-    const base = product ? { ...product } : { ...EMPTY_PRODUCT };
+    const base = product
+      ? { ...product, variants: [...product.variants] }
+      : { ...EMPTY_PRODUCT, variants: ['Standard'] };
     setEditingProduct(base);
-    setVariantsInput(base.variants.join(', '));
+    setCustomVariantInput('');
     setDetailsInput(base.details.join('\n'));
+  };
+
+  const categorySuggestions = Array.from(
+    new Set([
+      ...DEFAULT_CATEGORIES,
+      ...products.map((p) => p.category.trim()).filter(Boolean),
+    ])
+  );
+
+  const toggleVariantOption = (opt: string) => {
+    if (!editingProduct) return;
+    const clean = opt.trim();
+    if (!clean) return;
+    const current = editingProduct.variants.filter((v) => v !== 'Standard');
+    const exists = current.some((v) => v.toLowerCase() === clean.toLowerCase());
+    const next = exists
+      ? current.filter((v) => v.toLowerCase() !== clean.toLowerCase())
+      : [...current, clean];
+    setEditingProduct({
+      ...editingProduct,
+      variants: next.length > 0 ? next : ['Standard'],
+    });
+  };
+
+  const applyVariantPreset = (preset: string[]) => {
+    if (!editingProduct) return;
+    setEditingProduct({ ...editingProduct, variants: [...preset] });
+  };
+
+  const handleAddCustomVariant = () => {
+    if (!editingProduct) return;
+    const parts = customVariantInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return;
+    const current = editingProduct.variants.filter((v) => v !== 'Standard');
+    const merged = [...current];
+    for (const part of parts) {
+      if (!merged.some((v) => v.toLowerCase() === part.toLowerCase())) {
+        merged.push(part);
+      }
+    }
+    setEditingProduct({ ...editingProduct, variants: merged });
+    setCustomVariantInput('');
   };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -231,10 +278,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSavingProduct(true);
     setErrorMessage(null);
     try {
-      const parsedVariants = variantsInput
+      const pendingCustom = customVariantInput
         .split(',')
-        .map((v) => v.trim())
+        .map((s) => s.trim())
         .filter(Boolean);
+      const baseVariants = editingProduct.variants.filter(
+        (v) => !(pendingCustom.length > 0 && v === 'Standard')
+      );
+      const parsedVariants = Array.from(new Set([...baseVariants, ...pendingCustom])).filter(
+        Boolean
+      );
       const parsedDetails = detailsInput
         .split('\n')
         .map((d) => d.trim())
@@ -242,6 +295,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       const saved = await upsertProduct({
         ...editingProduct,
+        category: editingProduct.category.trim() || 'Home Essentials',
         variants: parsedVariants.length > 0 ? parsedVariants : ['Standard'],
         details: parsedDetails,
       });
@@ -1167,23 +1221,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 <div>
                   <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
-                    Category *
+                    Category (Type Any or Pick Below) *
                   </label>
-                  <select
+                  <input
+                    required
+                    type="text"
                     value={editingProduct.category}
                     onChange={(e) =>
                       setEditingProduct({
                         ...editingProduct,
-                        category: e.target.value as Exclude<Category, 'All'>,
+                        category: e.target.value,
                       })
                     }
-                    className="w-full bg-porcelain border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian"
-                  >
-                    <option value="Home Essentials">Home Essentials</option>
-                    <option value="Party Supplies">Party Supplies</option>
-                    <option value="Curated Gifts">Curated Gifts</option>
-                  </select>
+                    placeholder="e.g. Home Essentials, Apparel, Fragrance..."
+                    className="w-full bg-porcelain border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian focus:outline-none focus:border-obsidian"
+                  />
                 </div>
+              </div>
+
+              {/* Quick-pick Category Chips */}
+              <div className="flex flex-wrap gap-1.5 -mt-2">
+                {categorySuggestions.map((cat) => {
+                  const active =
+                    editingProduct.category.trim().toLowerCase() === cat.toLowerCase();
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setEditingProduct({ ...editingProduct, category: cat })}
+                      className={`px-2.5 py-1 text-[10px] uppercase tracking-[0.14em] border transition-colors ${
+                        active
+                          ? 'border-obsidian bg-obsidian text-alabaster'
+                          : 'border-stone-200 bg-porcelain text-stone-600 hover:border-obsidian hover:text-obsidian'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
               </div>
 
               <div>
@@ -1291,33 +1366,115 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
-                    Variants (comma-separated)
+              {/* Interactive Sizes & Options Builder */}
+              <div className="p-4 bg-porcelain border border-stone-200 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-600 font-medium">
+                    Sizes &amp; Options (Shown on Product Card)
                   </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { label: 'S–XL', values: ['S', 'M', 'L', 'XL'] },
+                      { label: 'XS–XXL', values: ['XS', 'S', 'M', 'L', 'XL', 'XXL'] },
+                      { label: 'Sm / Md / Lg', values: ['Small', 'Medium', 'Large'] },
+                      { label: 'Set of 4 / 6', values: ['Set of 4', 'Set of 6'] },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => applyVariantPreset(preset.values)}
+                        className="px-2 py-0.5 text-[9px] uppercase tracking-[0.14em] border border-stone-300 text-stone-600 hover:border-obsidian hover:text-obsidian transition-colors"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Quick toggle size buttons */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] text-stone-400 mr-1">Quick sizes:</span>
+                  {['XS', 'S', 'M', 'L', 'XL', 'XXL', 'One Size'].map((sz) => {
+                    const selected = editingProduct.variants.some(
+                      (v) => v.toLowerCase() === sz.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => toggleVariantOption(sz)}
+                        className={`min-w-[34px] px-2.5 py-1 text-[11px] border transition-colors ${
+                          selected
+                            ? 'border-obsidian bg-obsidian text-alabaster font-medium'
+                            : 'border-stone-200 bg-alabaster text-stone-700 hover:border-obsidian'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Active Sizes / Options Pills */}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {editingProduct.variants.map((v) => (
+                    <span
+                      key={v}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-alabaster border border-stone-300 text-xs text-obsidian"
+                    >
+                      <span>{v}</span>
+                      {editingProduct.variants.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleVariantOption(v)}
+                          className="text-stone-400 hover:text-obsidian"
+                          aria-label={`Remove ${v}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+
+                {/* Custom Option Input */}
+                <div className="flex gap-2">
                   <input
                     type="text"
-                    value={variantsInput}
-                    onChange={(e) => setVariantsInput(e.target.value)}
-                    placeholder="280g Vessel, 520g Double Wick"
-                    className="w-full bg-porcelain border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian"
+                    value={customVariantInput}
+                    onChange={(e) => setCustomVariantInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomVariant();
+                      }
+                    }}
+                    placeholder="Add custom size, colour, or pack (e.g. 280g, Gold, 3XL)..."
+                    className="flex-1 bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian focus:outline-none focus:border-obsidian"
                   />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomVariant}
+                    className="px-4 py-2 border border-obsidian text-obsidian text-[10px] uppercase tracking-[0.18em] hover:bg-obsidian hover:text-alabaster transition-colors shrink-0"
+                  >
+                    + Add
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
-                    Dimensions
-                  </label>
-                  <input
-                    type="text"
-                    value={editingProduct.dimensions}
-                    onChange={(e) =>
-                      setEditingProduct({ ...editingProduct, dimensions: e.target.value })
-                    }
-                    placeholder="8.8 cm × 11 cm · 280g"
-                    className="w-full bg-porcelain border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian"
-                  />
-                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
+                  Dimensions / Sizing Notes
+                </label>
+                <input
+                  type="text"
+                  value={editingProduct.dimensions}
+                  onChange={(e) =>
+                    setEditingProduct({ ...editingProduct, dimensions: e.target.value })
+                  }
+                  placeholder="8.8 cm × 11 cm · True to size"
+                  className="w-full bg-porcelain border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian"
+                />
               </div>
 
               <div>

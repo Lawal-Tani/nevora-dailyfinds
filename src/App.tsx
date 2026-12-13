@@ -36,8 +36,6 @@ import { AdminDashboard } from './components/AdminDashboard';
 type SortOption = 'featured' | 'deals-first' | 'price-asc' | 'price-desc' | 'alpha-asc';
 type PriceBand = 'all' | 'under-40' | '40-70' | 'over-70';
 
-const CATEGORIES: Category[] = ['All', 'Home Essentials', 'Party Supplies', 'Curated Gifts'];
-
 function useMidnightCountdown() {
   const getTimeLeft = () => {
     const now = new Date();
@@ -143,14 +141,21 @@ export default function App() {
 
   const dailyDeals = useMemo(() => catalog.filter((p) => p.isDailyDeal), [catalog]);
 
-  const categoryCounts = useMemo(() => {
+  const dynamicCategories = useMemo<Category[]>(() => {
+    const unique = Array.from(
+      new Set(catalog.map((p) => p.category.trim()).filter(Boolean))
+    );
+    return ['All', ...unique];
+  }, [catalog]);
+
+  const categoryCounts = useMemo<Record<string, number>>(() => {
     const base = dealsOnly ? catalog.filter((p) => p.isDailyDeal) : catalog;
-    return {
-      All: base.length,
-      'Home Essentials': base.filter((p) => p.category === 'Home Essentials').length,
-      'Party Supplies': base.filter((p) => p.category === 'Party Supplies').length,
-      'Curated Gifts': base.filter((p) => p.category === 'Curated Gifts').length,
-    };
+    const counts: Record<string, number> = { All: base.length };
+    for (const p of base) {
+      const key = p.category.trim();
+      if (key) counts[key] = (counts[key] || 0) + 1;
+    }
+    return counts;
   }, [dealsOnly, catalog]);
 
   const visibleProducts = useMemo(() => {
@@ -448,7 +453,7 @@ export default function App() {
                   isSaved={savedIds.includes(product.id)}
                   onInspect={(p) => setSelectedProduct(p)}
                   onToggleSave={handleToggleSave}
-                  onQuickAdd={(p) => handleAddToBag(p)}
+                  onQuickAdd={(p, v) => handleAddToBag(p, v)}
                 />
               ))}
             </div>
@@ -571,7 +576,7 @@ export default function App() {
 
                   {openFacets.category && (
                     <ul className="mt-4 space-y-2.5 px-1 text-xs">
-                      {CATEGORIES.map((cat) => {
+                      {dynamicCategories.map((cat) => {
                         const active = !showingSavedOnly && activeCategory === cat;
                         return (
                           <li key={cat}>
@@ -599,7 +604,7 @@ export default function App() {
                                 </span>
                                 <span>{cat === 'All' ? 'All Products' : cat}</span>
                               </span>
-                              <span className="text-stone-400">({categoryCounts[cat]})</span>
+                              <span className="text-stone-400">({categoryCounts[cat] || 0})</span>
                             </button>
                           </li>
                         );
@@ -783,7 +788,7 @@ export default function App() {
                         isSaved={savedIds.includes(product.id)}
                         onInspect={(p) => setSelectedProduct(p)}
                         onToggleSave={handleToggleSave}
-                        onQuickAdd={(p) => handleAddToBag(p)}
+                        onQuickAdd={(p, v) => handleAddToBag(p, v)}
                       />
                     ))}
                   </div>
