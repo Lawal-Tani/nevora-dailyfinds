@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Gift, Heart, Tag, Truck, X } from 'lucide-react';
+import { Check, Gift, Heart, Star, Tag, Truck, X } from 'lucide-react';
 import { Product, formatNaira } from '../data/products';
 
 interface ProductModalProps {
@@ -110,6 +110,48 @@ export const ProductModal: React.FC<ProductModalProps> = ({
               {product.name}
             </h2>
             <p className="mt-1 text-sm text-stone-500">{product.subtitle}</p>
+
+            {/* Rating, Sold Count & Low Stock Indicator */}
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map((i) => (
+                    <Star
+                      key={i}
+                      className={`w-3.5 h-3.5 ${
+                        i <= Math.round(product.rating ?? 4.9)
+                          ? 'fill-obsidian text-obsidian'
+                          : 'text-stone-300'
+                      }`}
+                    />
+                  ))}
+                </span>
+                <span className="font-medium text-obsidian ml-1">
+                  {(product.rating ?? 4.9).toFixed(1)}
+                </span>
+                {Boolean(product.reviewCount) && (
+                  <span className="text-stone-500">({product.reviewCount} reviews)</span>
+                )}
+              </span>
+
+              {Boolean(product.soldCount) && (
+                <>
+                  <span className="text-stone-300">·</span>
+                  <span className="text-stone-600">{product.soldCount} sold</span>
+                </>
+              )}
+
+              {typeof product.stockCount === 'number' &&
+                product.stockCount > 0 &&
+                product.stockCount <= 12 && (
+                  <>
+                    <span className="text-stone-300">·</span>
+                    <span className="text-gold-600 font-medium uppercase tracking-[0.1em] text-[10px]">
+                      Only {product.stockCount} left
+                    </span>
+                  </>
+                )}
+            </div>
 
             <div className="mt-5 flex items-baseline gap-3 flex-wrap">
               <p className="text-xl font-medium tracking-wide text-obsidian">

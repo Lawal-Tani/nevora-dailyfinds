@@ -445,7 +445,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-7 gap-y-12">
+            <div className="mt-8 sm:mt-10 grid grid-cols-2 lg:grid-cols-4 gap-x-3.5 gap-y-7 sm:gap-x-7 sm:gap-y-11">
               {dailyDeals.slice(0, 4).map((product) => (
                 <ProductCard
                   key={product.id}
@@ -780,7 +780,7 @@ export default function App() {
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-12">
+                  <div className="grid grid-cols-2 xl:grid-cols-3 gap-x-3.5 gap-y-7 sm:gap-x-7 sm:gap-y-11">
                     {visibleProducts.map((product) => (
                       <ProductCard
                         key={product.id}

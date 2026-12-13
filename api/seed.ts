@@ -25,7 +25,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await sql`
         INSERT INTO products (
           id, name, subtitle, category, price, compare_at_price, is_daily_deal, deal_label,
-          in_stock, image_url, variants, description, details, dimensions, dispatch_note, tag, sort_order
+          in_stock, image_url, variants, description, details, dimensions, dispatch_note, tag,
+          rating, review_count, sold_count, stock_count, sort_order
         ) VALUES (
           ${String(p.id)}, ${String(p.name)}, ${String(p.subtitle || '')}, ${String(p.category)},
           ${Math.round(Number(p.price) || 0)},
@@ -38,9 +39,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ${String(p.dimensions || '')},
           ${String(p.dispatchNote || 'Same-day Lagos Island delivery available')},
           ${p.tag ? String(p.tag) : null},
+          ${Number(p.rating ?? 4.9)},
+          ${Math.round(Number(p.reviewCount ?? 0))},
+          ${Math.round(Number(p.soldCount ?? 0))},
+          ${p.stockCount !== undefined && p.stockCount !== null ? Math.round(Number(p.stockCount)) : null},
           ${idx + 1}
         )
-        ON CONFLICT (id) DO NOTHING
+        ON CONFLICT (id) DO UPDATE SET
+          rating = EXCLUDED.rating,
+          review_count = EXCLUDED.review_count,
+          sold_count = EXCLUDED.sold_count,
+          stock_count = EXCLUDED.stock_count
       `;
     }
 

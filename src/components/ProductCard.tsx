@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Heart, Tag } from 'lucide-react';
-import { Product, formatNaira, getSavingsPercent } from '../data/products';
+import { Heart, ShoppingCart, Star, Zap } from 'lucide-react';
+import { Product, formatNaira } from '../data/products';
 
 interface ProductCardProps {
   product: Product;
@@ -27,12 +27,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     product.variants.length > 1 ||
     (product.variants.length === 1 && product.variants[0].toLowerCase() !== 'standard');
   const isDiscounted = Boolean(product.compareAtPrice && product.compareAtPrice > product.price);
-  const pctOff = getSavingsPercent(product);
   const soldOut = product.inStock === false;
+  const rating = Math.min(5, Math.max(0, Number(product.rating ?? 4.9)));
+  const filledStars = Math.round(rating);
+  const reviewCount = Number(product.reviewCount ?? 0);
+  const soldCount = Number(product.soldCount ?? 0);
+  const showLowStock =
+    !soldOut &&
+    typeof product.stockCount === 'number' &&
+    product.stockCount > 0 &&
+    product.stockCount <= 12;
+  const positivePercent = Math.min(100, Math.round((rating / 5) * 100));
 
   return (
     <article className="group flex flex-col h-full">
-      {/* Uniform 1:1 clean editorial square studio frame */}
+      {/* Clean 1:1 square studio image */}
       <div className="relative aspect-square bg-stone-100 overflow-hidden">
         <button
           type="button"
@@ -47,11 +56,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           />
         </button>
 
-        {/* Save / Wishlist icon */}
+        {/* Subtle Save / Wishlist icon */}
         <button
           type="button"
           onClick={() => onToggleSave(product.id)}
-          className="absolute top-3 right-3 p-2 bg-alabaster/90 backdrop-blur-[2px] text-obsidian hover:text-gold-600 transition-colors"
+          className="absolute top-2.5 right-2.5 p-1.5 sm:p-2 bg-alabaster/90 backdrop-blur-[2px] text-obsidian hover:text-gold-600 transition-colors"
           aria-label={isSaved ? 'Remove from saved' : 'Save piece'}
         >
           <Heart
@@ -61,105 +70,137 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           />
         </button>
 
-        {/* Signature bottom-left Deal / Sold Out badge */}
-        {soldOut ? (
-          <div className="pointer-events-none absolute bottom-3 left-3 bg-obsidian text-alabaster px-3 py-1 text-[9px] uppercase tracking-[0.2em]">
+        {soldOut && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-obsidian/85 text-alabaster text-center py-1.5 text-[9px] uppercase tracking-[0.22em]">
             Sold Out
           </div>
-        ) : product.isDailyDeal ? (
-          <div className="pointer-events-none absolute bottom-3 left-3 bg-alabaster/95 backdrop-blur-[2px] border border-obsidian/80 px-2.5 py-1 flex items-center gap-1.5 shadow-sm">
-            <Tag className="w-2.5 h-2.5 text-gold-600 stroke-[1.8]" />
-            <span className="text-[9px] font-medium uppercase tracking-[0.18em] text-obsidian">
-              {product.dealLabel || 'NEVORA DAILY DEAL'}
-            </span>
-          </div>
-        ) : product.tag ? (
-          <div className="pointer-events-none absolute bottom-3 left-3 bg-alabaster/95 backdrop-blur-[2px] border border-stone-300 px-2.5 py-1 text-[9px] uppercase tracking-[0.18em] text-obsidian">
-            {product.tag}
-          </div>
-        ) : null}
+        )}
       </div>
 
-      {/* Product Copy, Sizes & Pricing */}
-      <div className="mt-4 flex flex-col flex-1 justify-between">
+      {/* Reference-Aligned Clean Card Body (NEVORA Luxury Palette) */}
+      <div className="mt-2.5 sm:mt-3 flex flex-col flex-1 justify-between">
         <div>
-          <p className="text-[10px] uppercase tracking-[0.18em] text-stone-500">
-            {product.category}
-          </p>
-
+          {/* Row 1: Inline Daily Deal Badge + Single-Line Title */}
           <button
             type="button"
             onClick={() => onInspect(product)}
-            className="mt-1 text-left font-serif text-[1.35rem] leading-[1.2] text-obsidian group-hover:underline underline-offset-4 decoration-gold-500/70 transition-colors"
+            className="w-full text-left flex items-center gap-1.5 group-hover:text-gold-700 transition-colors"
           >
-            {product.name}
-          </button>
-
-          <p className="mt-1 text-xs text-stone-500 font-light line-clamp-2 leading-relaxed">
-            {product.subtitle}
-          </p>
-
-          {/* Compact interactive sizes / options selector right on the card */}
-          {showVariantChips && !soldOut && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {product.variants.slice(0, 6).map((variant) => {
-                const active = selectedVariant === variant;
-                return (
-                  <button
-                    key={variant}
-                    type="button"
-                    onClick={() => setSelectedVariant(variant)}
-                    className={`min-w-[28px] px-2 py-1 text-[10px] tracking-wide border transition-colors ${
-                      active
-                        ? 'border-obsidian bg-obsidian text-alabaster font-medium'
-                        : 'border-stone-200 bg-porcelain text-stone-600 hover:border-obsidian hover:text-obsidian'
-                    }`}
-                  >
-                    {variant}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Stacked Compare-At & Current Price + Full-Width CTA */}
-        <div className="mt-4">
-          <div className="min-h-[44px] flex flex-col justify-end">
-            {isDiscounted && product.compareAtPrice ? (
-              <>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-stone-400 line-through">
-                    {formatNaira(product.compareAtPrice)}
-                  </span>
-                  <span className="text-[10px] uppercase tracking-[0.14em] text-gold-600 font-medium">
-                    Save {pctOff}%
-                  </span>
-                </div>
-                <span className="text-[15px] font-medium text-obsidian tracking-wide mt-0.5">
-                  {formatNaira(product.price)}
-                </span>
-              </>
-            ) : (
-              <span className="text-[15px] font-medium text-obsidian tracking-wide">
-                {formatNaira(product.price)}
+            {product.isDailyDeal && !soldOut && (
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-gold-500 text-alabaster text-[8px] sm:text-[9px] font-medium uppercase tracking-[0.12em] shrink-0">
+                <Zap className="w-2.5 h-2.5 fill-current" />
+                <span>{product.dealLabel === 'LIMITED OFFER' ? 'LIMITED' : 'DAILY DEAL'}</span>
               </span>
             )}
+            <span className="text-xs sm:text-[13.5px] font-normal text-stone-800 truncate leading-snug">
+              {product.name}
+            </span>
+          </button>
+
+          {/* Row 2: Price + Compare-At + Sold Count + 1-Tap Cart Button */}
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <div className="flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5 min-w-0">
+              <span
+                className={`text-sm sm:text-[16px] font-semibold tracking-tight ${
+                  isDiscounted ? 'text-gold-600' : 'text-obsidian'
+                }`}
+              >
+                {formatNaira(product.price)}
+              </span>
+
+              {isDiscounted && product.compareAtPrice && (
+                <span className="text-[11px] text-stone-400 line-through">
+                  {formatNaira(product.compareAtPrice)}
+                </span>
+              )}
+
+              {soldCount > 0 && (
+                <span className="text-[11px] text-stone-500 whitespace-nowrap">
+                  {soldCount} sold
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={soldOut}
+              onClick={() => onQuickAdd(product, selectedVariant)}
+              className={`shrink-0 h-8 w-8 sm:h-9 sm:w-9 flex items-center justify-center rounded-full border transition-colors ${
+                soldOut
+                  ? 'border-stone-200 text-stone-300 cursor-not-allowed'
+                  : 'border-stone-300 bg-porcelain text-obsidian hover:border-obsidian hover:bg-obsidian hover:text-alabaster'
+              }`}
+              aria-label={`Add ${product.name} (${selectedVariant}) to bag`}
+              title={`Add to bag (${selectedVariant})`}
+            >
+              <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[1.6]" />
+            </button>
           </div>
 
+          {/* Row 3: Low-Stock Scarcity Callout */}
+          {showLowStock && (
+            <p className="mt-1 text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.08em] text-gold-600">
+              Only {product.stockCount} left
+            </p>
+          )}
+
+          {/* Row 4: 5-Star Rating + Positive % / Review Count */}
           <button
             type="button"
-            disabled={soldOut}
-            onClick={() => onQuickAdd(product, selectedVariant)}
-            className={`mt-3.5 w-full h-11 text-[10px] uppercase tracking-[0.2em] font-medium transition-colors duration-300 border ${
-              soldOut
-                ? 'border-stone-200 bg-stone-100 text-stone-400 cursor-not-allowed'
-                : 'border-obsidian bg-transparent text-obsidian hover:bg-obsidian hover:text-alabaster'
-            }`}
+            onClick={() => onInspect(product)}
+            className="mt-1.5 flex items-center gap-1.5 text-left"
           >
-            {soldOut ? 'Sold Out' : 'Add to Bag'}
+            <span className="inline-flex items-center gap-0.5" aria-label={`${rating} out of 5 stars`}>
+              {[1, 2, 3, 4, 5].map((idx) => (
+                <Star
+                  key={idx}
+                  className={`w-3 h-3 ${
+                    idx <= filledStars
+                      ? 'fill-obsidian text-obsidian'
+                      : 'fill-transparent text-stone-300'
+                  }`}
+                />
+              ))}
+            </span>
+
+            {rating >= 4.9 && reviewCount > 0 ? (
+              <span className="text-[10.5px] sm:text-[11px] text-gold-600 font-medium">
+                {positivePercent}% positive
+              </span>
+            ) : reviewCount > 0 ? (
+              <span className="text-[10.5px] sm:text-[11px] text-stone-500">
+                {reviewCount}
+              </span>
+            ) : (
+              <span className="text-[10.5px] sm:text-[11px] text-stone-500">
+                {rating.toFixed(1)}
+              </span>
+            )}
           </button>
         </div>
+
+        {/* Row 5: Compact Interactive Sizes / Options Chips */}
+        {showVariantChips && !soldOut && (
+          <div className="mt-2.5 pt-2 border-t border-stone-200/70 flex flex-wrap gap-1">
+            {product.variants.slice(0, 6).map((variant) => {
+              const active = selectedVariant === variant;
+              return (
+                <button
+                  key={variant}
+                  type="button"
+                  onClick={() => setSelectedVariant(variant)}
+                  className={`min-w-[24px] px-1.5 py-0.5 text-[9.5px] sm:text-[10px] tracking-wide border transition-colors ${
+                    active
+                      ? 'border-obsidian bg-obsidian text-alabaster font-medium'
+                      : 'border-stone-200 bg-porcelain text-stone-600 hover:border-obsidian hover:text-obsidian'
+                  }`}
+                >
+                  {variant}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </article>
   );

@@ -51,6 +51,12 @@ export async function ensureSchema(): Promise<void> {
     ALTER TABLE products DROP CONSTRAINT IF EXISTS products_category_check
   `;
 
+  // Social proof & scarcity fields for high-conversion product cards
+  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS rating NUMERIC(2,1) NOT NULL DEFAULT 4.9`;
+  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS review_count INTEGER NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS sold_count INTEGER NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS stock_count INTEGER`;
+
   await sql`
     CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY,

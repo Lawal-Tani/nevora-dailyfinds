@@ -37,6 +37,10 @@ export interface Product {
   dimensions: string;
   dispatchNote: string;
   tag?: string;
+  rating?: number;
+  reviewCount?: number;
+  soldCount?: number;
+  stockCount?: number;
 }
 
 export const formatNaira = (amount: number): string => {
@@ -76,6 +80,10 @@ export const PRODUCTS: Product[] = [
     dimensions: '8.8 cm × 11 cm · 280g net weight',
     dispatchNote: 'Same-day Lagos Island delivery · Complimentary gift sleeve',
     tag: 'Bestseller',
+    rating: 4.9,
+    reviewCount: 48,
+    soldCount: 164,
+    stockCount: 7,
   },
   {
     id: 'aurelia-crystal-flutes',
@@ -99,6 +107,10 @@ export const PRODUCTS: Product[] = [
     dimensions: '6.8 cm Ø × 23.5 cm H · 230 ml',
     dispatchNote: 'Ready for same-day event dispatch in Lagos',
     tag: 'Signature Edit',
+    rating: 5.0,
+    reviewCount: 31,
+    soldCount: 89,
+    stockCount: 5,
   },
   {
     id: 'vesper-sanctuary-set',
@@ -122,6 +134,10 @@ export const PRODUCTS: Product[] = [
     dimensions: 'Presented in 26 cm × 20 cm cream keepsake carton',
     dispatchNote: 'Includes complimentary handwritten gift card',
     tag: 'Thoughtful Gift',
+    rating: 4.9,
+    reviewCount: 27,
+    soldCount: 74,
+    stockCount: 9,
   },
   {
     id: 'kora-stoneware-vase',
@@ -141,6 +157,9 @@ export const PRODUCTS: Product[] = [
     ],
     dimensions: '22 cm W × 24 cm H',
     dispatchNote: 'Protective double-boxed Lagos & nationwide dispatch',
+    rating: 4.8,
+    reviewCount: 19,
+    soldCount: 52,
   },
   {
     id: 'kuro-stoneware-teapot',
@@ -163,6 +182,10 @@ export const PRODUCTS: Product[] = [
     ],
     dimensions: '900 ml · 14.5 cm H',
     dispatchNote: 'In stock · Dispatches within 24 hours in Lagos',
+    rating: 5.0,
+    reviewCount: 22,
+    soldCount: 68,
+    stockCount: 6,
   },
   {
     id: 'maris-tiered-server',
@@ -182,6 +205,10 @@ export const PRODUCTS: Product[] = [
     ],
     dimensions: '32 cm W × 48 cm H',
     dispatchNote: 'Available for private dinner & event styling orders',
+    rating: 4.8,
+    reviewCount: 14,
+    soldCount: 36,
+    stockCount: 4,
   },
   {
     id: 'celeste-crackle-tureen',
@@ -201,6 +228,9 @@ export const PRODUCTS: Product[] = [
     ],
     dimensions: '30 cm W × 19 cm H · 2.4 L capacity',
     dispatchNote: 'Protective double-boxed courier delivery across Nigeria',
+    rating: 4.9,
+    reviewCount: 16,
+    soldCount: 41,
   },
   {
     id: 'nevora-housewarming-edit',
@@ -224,6 +254,10 @@ export const PRODUCTS: Product[] = [
     dimensions: '36 cm × 28 cm × 14 cm presented keepsake box',
     dispatchNote: 'Complimentary same-day courier across VI, Ikoyi & Lekki',
     tag: 'Client Favourite',
+    rating: 5.0,
+    reviewCount: 39,
+    soldCount: 112,
+    stockCount: 8,
   },
 ];
 

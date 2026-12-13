@@ -73,6 +73,10 @@ const EMPTY_PRODUCT: Product = {
   dimensions: '',
   dispatchNote: 'Same-day Lagos Island delivery available',
   tag: '',
+  rating: 4.9,
+  reviewCount: 0,
+  soldCount: 0,
+  stockCount: 10,
 };
 
 function formatDate(iso: string): string {
@@ -1479,6 +1483,89 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     + Add
                   </button>
                 </div>
+              </div>
+
+              {/* Social Proof, Ratings & Stock Scarcity (Shown on Product Card) */}
+              <div className="p-4 bg-porcelain border border-stone-200 space-y-3">
+                <p className="text-[10px] uppercase tracking-[0.18em] text-stone-600 font-medium">
+                  Card Ratings, Sales &amp; Low-Stock Counter
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.14em] text-stone-500 mb-1">
+                      Stock Left
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editingProduct.stockCount ?? ''}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          stockCount: e.target.value ? Number(e.target.value) : undefined,
+                        })
+                      }
+                      placeholder="e.g. 7"
+                      className="w-full bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.14em] text-stone-500 mb-1">
+                      Sold Count
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editingProduct.soldCount ?? 0}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          soldCount: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.14em] text-stone-500 mb-1">
+                      Rating (1–5)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={5}
+                      step={0.1}
+                      value={editingProduct.rating ?? 4.9}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          rating: Math.min(5, Math.max(1, Number(e.target.value) || 4.9)),
+                        })
+                      }
+                      className="w-full bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.14em] text-stone-500 mb-1">
+                      Reviews
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editingProduct.reviewCount ?? 0}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          reviewCount: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] text-stone-400">
+                  Tip: Setting Stock Left to 1–12 displays &ldquo;ONLY X LEFT&rdquo; on the card.
+                </p>
               </div>
 
               <div>

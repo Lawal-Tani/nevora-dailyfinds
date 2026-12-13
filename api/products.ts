@@ -21,6 +21,13 @@ function mapRow(row: Record<string, unknown>) {
     dimensions: String(row.dimensions || ''),
     dispatchNote: String(row.dispatch_note || 'Same-day Lagos Island delivery available'),
     tag: row.tag ? String(row.tag) : undefined,
+    rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : 4.9,
+    reviewCount: Number(row.review_count || 0),
+    soldCount: Number(row.sold_count || 0),
+    stockCount:
+      row.stock_count !== null && row.stock_count !== undefined
+        ? Number(row.stock_count)
+        : undefined,
   };
 }
 
@@ -78,15 +85,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const details = Array.isArray(body.details)
         ? body.details.map((d: unknown) => String(d).trim()).filter(Boolean)
         : [];
+      const rating = Math.min(5, Math.max(1, Number(body.rating ?? 4.9) || 4.9));
+      const reviewCount = Math.max(0, Math.round(Number(body.reviewCount ?? 0) || 0));
+      const soldCount = Math.max(0, Math.round(Number(body.soldCount ?? 0) || 0));
+      const stockCount =
+        body.stockCount !== undefined && body.stockCount !== null && body.stockCount !== ''
+          ? Math.max(0, Math.round(Number(body.stockCount)))
+          : null;
 
       const rows = await sql`
         INSERT INTO products (
           id, name, subtitle, category, price, compare_at_price, is_daily_deal, deal_label,
-          in_stock, image_url, variants, description, details, dimensions, dispatch_note, tag, updated_at
+          in_stock, image_url, variants, description, details, dimensions, dispatch_note, tag,
+          rating, review_count, sold_count, stock_count, updated_at
         ) VALUES (
           ${id}, ${name}, ${subtitle}, ${category}, ${price}, ${compareAtPrice}, ${isDailyDeal}, ${dealLabel},
           ${inStock}, ${imageUrl}, ${JSON.stringify(variants)}::jsonb, ${description},
-          ${JSON.stringify(details)}::jsonb, ${dimensions}, ${dispatchNote}, ${tag}, NOW()
+          ${JSON.stringify(details)}::jsonb, ${dimensions}, ${dispatchNote}, ${tag},
+          ${rating}, ${reviewCount}, ${soldCount}, ${stockCount}, NOW()
         )
         ON CONFLICT (id) DO UPDATE SET
           name = EXCLUDED.name,
@@ -104,6 +120,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           dimensions = EXCLUDED.dimensions,
           dispatch_note = EXCLUDED.dispatch_note,
           tag = EXCLUDED.tag,
+          rating = EXCLUDED.rating,
+          review_count = EXCLUDED.review_count,
+          sold_count = EXCLUDED.sold_count,
+          stock_count = EXCLUDED.stock_count,
           updated_at = NOW()
         RETURNING *
       `;
