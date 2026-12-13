@@ -71,6 +71,45 @@ export interface BackendHealth {
   configured: boolean;
   blobConfigured: boolean;
   adminConfigured: boolean;
+  emailConfigured: boolean;
+}
+
+export interface EmailContact {
+  email: string;
+  name?: string;
+  source: 'subscriber' | 'customer' | 'both';
+  createdAt: string;
+}
+
+export type CampaignAudience = 'all' | 'subscribers' | 'customers' | 'test';
+
+export interface EmailCampaign {
+  id: string;
+  subject: string;
+  previewText: string;
+  heading: string;
+  body: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  audience: string;
+  recipientCount: number;
+  includeDailyDeals: boolean;
+  deliveryMode: 'resend' | 'logged';
+  status: 'sent' | 'partial' | 'draft';
+  sentAt: string;
+}
+
+export interface SendCampaignPayload {
+  subject: string;
+  previewText: string;
+  heading: string;
+  body: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  audience: CampaignAudience;
+  testEmail?: string;
+  includeDailyDeals: boolean;
+  saveOnly?: boolean;
 }
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
@@ -109,13 +148,19 @@ export async function getBackendHealth(forceRefresh = false): Promise<BackendHea
         configured: Boolean(data.configured),
         blobConfigured: Boolean(data.blobConfigured),
         adminConfigured: Boolean(data.adminConfigured),
+        emailConfigured: Boolean(data.emailConfigured),
       };
       return cachedHealth;
     }
   } catch {
     // Running locally with Vite dev server or offline
   }
-  cachedHealth = { configured: false, blobConfigured: false, adminConfigured: false };
+  cachedHealth = {
+    configured: false,
+    blobConfigured: false,
+    adminConfigured: false,
+    emailConfigured: false,
+  };
   return cachedHealth;
 }
 
@@ -143,6 +188,7 @@ const LS_ORDERS = 'nevora_demo_orders_v1';
 const LS_INQUIRIES = 'nevora_demo_inquiries_v1';
 const LS_SETTINGS = 'nevora_demo_settings_v1';
 const LS_NEWSLETTER = 'nevora_demo_newsletter_v1';
+const LS_CAMPAIGNS = 'nevora_demo_campaigns_v1';
 
 function readLS<T>(key: string, fallback: T): T {
   try {
@@ -467,4 +513,140 @@ export async function saveStoreSettings(settings: StoreSettings): Promise<StoreS
   }
   writeLS(LS_SETTINGS, settings);
   return settings;
+}
+
+// ============================================================================
+// Email Broadcasts & Audience Directory API
+// ============================================================================
+export async function fetchEmailStudioData(): Promise<{
+  emailConfigured: boolean;
+  fromAddress: string;
+  contacts: EmailContact[];
+  campaigns: EmailCampaign[];
+}> {
+  const health = await getBackendHealth();
+  if (health.configured) {
+    return apiJson('/api/campaigns');
+  }
+
+  const subs = readLS<string[]>(LS_NEWSLETTER, []);
+  const orders = readLS<StoreOrder[]>(LS_ORDERS, []);
+  const campaigns = readLS<EmailCampaign[]>(LS_CAMPAIGNS, []);
+
+  const map = new Map<string, EmailContact>();
+  for (const email of subs) {
+    const clean = email.trim().toLowerCase();
+    if (!clean) continue;
+    map.set(clean, {
+      email: clean,
+      source: 'subscriber',
+      createdAt: new Date().toISOString(),
+    });
+  }
+  for (const o of orders) {
+    const clean = o.customerEmail.trim().toLowerCase();
+    if (!clean) continue;
+    const prev = map.get(clean);
+    map.set(clean, {
+      email: clean,
+      name: o.customerName || prev?.name,
+      source: prev ? 'both' : 'customer',
+      createdAt: o.createdAt,
+    });
+  }
+
+  return {
+    emailConfigured: false,
+    fromAddress: 'NEVORA Lagos <hello@nevoradailyfinds.com>',
+    contacts: Array.from(map.values()),
+    campaigns,
+  };
+}
+
+export async function addEmailSubscriber(email: string): Promise<void> {
+  const clean = email.trim().toLowerCase();
+  if (!clean || !clean.includes('@')) {
+    throw new Error('Enter a valid email address.');
+  }
+  const health = await getBackendHealth();
+  if (health.configured) {
+    await apiJson('/api/campaigns', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'add_subscriber', email: clean }),
+    });
+    return;
+  }
+
+  const subs = readLS<string[]>(LS_NEWSLETTER, []);
+  if (!subs.includes(clean)) {
+    writeLS(LS_NEWSLETTER, [clean, ...subs]);
+  }
+}
+
+export async function removeEmailSubscriber(email: string): Promise<void> {
+  const clean = email.trim().toLowerCase();
+  const health = await getBackendHealth();
+  if (health.configured) {
+    await apiJson(`/api/campaigns?email=${encodeURIComponent(clean)}`, {
+      method: 'DELETE',
+    });
+    return;
+  }
+
+  const subs = readLS<string[]>(LS_NEWSLETTER, []);
+  writeLS(
+    LS_NEWSLETTER,
+    subs.filter((s) => s.toLowerCase() !== clean)
+  );
+}
+
+export async function sendEmailCampaign(
+  payload: SendCampaignPayload
+): Promise<{ deliveredViaResend: boolean; campaign: EmailCampaign }> {
+  const health = await getBackendHealth();
+  if (health.configured) {
+    return apiJson('/api/campaigns', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  const studio = await fetchEmailStudioData();
+  let count = 0;
+  if (payload.audience === 'test') {
+    if (!payload.testEmail || !payload.testEmail.includes('@')) {
+      throw new Error('Enter a valid test email address.');
+    }
+    count = 1;
+  } else if (payload.audience === 'all') {
+    count = studio.contacts.length;
+  } else if (payload.audience === 'subscribers') {
+    count = studio.contacts.filter((c) => c.source === 'subscriber' || c.source === 'both').length;
+  } else if (payload.audience === 'customers') {
+    count = studio.contacts.filter((c) => c.source === 'customer' || c.source === 'both').length;
+  }
+
+  if (!payload.saveOnly && count === 0) {
+    throw new Error('No recipients in this audience yet. Add a contact or send to a test email.');
+  }
+
+  const campaign: EmailCampaign = {
+    id: `cmp-${Date.now()}`,
+    subject: payload.subject,
+    previewText: payload.previewText,
+    heading: payload.heading || payload.subject,
+    body: payload.body,
+    ctaLabel: payload.ctaLabel || 'Explore the Edit',
+    ctaUrl: payload.ctaUrl || 'https://nevora-dailyfinds.vercel.app',
+    audience: payload.audience === 'test' ? `test:${payload.testEmail}` : payload.audience,
+    recipientCount: payload.saveOnly ? 0 : count,
+    includeDailyDeals: payload.includeDailyDeals,
+    deliveryMode: 'logged',
+    status: payload.saveOnly ? 'draft' : 'sent',
+    sentAt: new Date().toISOString(),
+  };
+
+  const existing = readLS<EmailCampaign[]>(LS_CAMPAIGNS, []);
+  writeLS(LS_CAMPAIGNS, [campaign, ...existing]);
+  return { deliveredViaResend: false, campaign };
 }

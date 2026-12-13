@@ -6,6 +6,7 @@ import {
   Gift,
   Lock,
   LogOut,
+  Mail,
   MessageCircle,
   Package,
   Pencil,
@@ -20,8 +21,11 @@ import {
 } from 'lucide-react';
 import { Category, Product, formatNaira } from '../data/products';
 import { NevoraLogo } from './NevoraLogo';
+import { EmailBroadcastTab } from './EmailBroadcastTab';
 import {
   BespokeInquiry,
+  EmailCampaign,
+  EmailContact,
   FulfillmentStatus,
   InquiryStatus,
   PaymentStatus,
@@ -29,6 +33,7 @@ import {
   StoreSettings,
   checkAdminStatus,
   fetchBespokeInquiries,
+  fetchEmailStudioData,
   fetchOrders,
   removeProduct,
   saveStoreSettings,
@@ -41,7 +46,7 @@ import {
   upsertProduct,
 } from '../lib/storeApi';
 
-type AdminTab = 'products' | 'orders' | 'inquiries' | 'settings';
+type AdminTab = 'products' | 'orders' | 'emails' | 'inquiries' | 'settings';
 
 interface AdminDashboardProps {
   products: Product[];
@@ -103,6 +108,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [tab, setTab] = useState<AdminTab>('products');
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [inquiries, setInquiries] = useState<BespokeInquiry[]>([]);
+  const [emailConfigured, setEmailConfigured] = useState(false);
+  const [emailFromAddress, setEmailFromAddress] = useState('NEVORA Lagos <hello@nevoradailyfinds.com>');
+  const [emailContacts, setEmailContacts] = useState<EmailContact[]>([]);
+  const [emailCampaigns, setEmailCampaigns] = useState<EmailCampaign[]>([]);
   const [settingsForm, setSettingsForm] = useState<StoreSettings>(settings);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -126,11 +135,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSettingsForm(settings);
   }, [settings]);
 
+  const loadEmailStudio = async () => {
+    try {
+      const studio = await fetchEmailStudioData();
+      setEmailConfigured(studio.emailConfigured);
+      setEmailFromAddress(studio.fromAddress);
+      setEmailContacts(studio.contacts);
+      setEmailCampaigns(studio.campaigns);
+    } catch {
+      // Softly ignore if email table not queried yet
+    }
+  };
+
   const loadAdminRecords = async () => {
     try {
       const [ord, inq] = await Promise.all([fetchOrders(), fetchBespokeInquiries()]);
       setOrders(ord);
       setInquiries(inq);
+      await loadEmailStudio();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Unable to load studio records.');
     }
@@ -495,6 +517,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {[
               { id: 'products' as const, label: 'Products & Daily Deals', icon: Package },
               { id: 'orders' as const, label: `Orders (${orders.length})`, icon: ShoppingBag },
+              { id: 'emails' as const, label: `Email Pushes (${emailContacts.length})`, icon: Mail },
               { id: 'inquiries' as const, label: `Bespoke (${inquiries.length})`, icon: Sparkles },
               { id: 'settings' as const, label: 'Store Settings', icon: Settings },
             ].map((item) => {
@@ -837,7 +860,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* ============================================================
-            TAB 3: BESPOKE INQUIRIES
+            TAB 3: EMAIL PUSHES & CAMPAIGNS
+        ============================================================ */}
+        {tab === 'emails' && (
+          <EmailBroadcastTab
+            products={products}
+            emailConfigured={emailConfigured}
+            fromAddress={emailFromAddress}
+            contacts={emailContacts}
+            campaigns={emailCampaigns}
+            onRefresh={loadEmailStudio}
+            onNotice={flashNotice}
+            onError={(msg) => setErrorMessage(msg)}
+          />
+        )}
+
+        {/* ============================================================
+            TAB 4: BESPOKE INQUIRIES
         ============================================================ */}
         {tab === 'inquiries' && (
           <div className="space-y-4">

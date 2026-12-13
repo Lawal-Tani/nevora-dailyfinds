@@ -90,6 +90,24 @@ export async function ensureSchema(): Promise<void> {
   `;
 
   await sql`
+    CREATE TABLE IF NOT EXISTS email_campaigns (
+      id TEXT PRIMARY KEY,
+      subject TEXT NOT NULL,
+      preview_text TEXT NOT NULL DEFAULT '',
+      heading TEXT NOT NULL,
+      body TEXT NOT NULL,
+      cta_label TEXT NOT NULL DEFAULT 'Explore the Edit',
+      cta_url TEXT NOT NULL DEFAULT 'https://nevora-dailyfinds.vercel.app',
+      audience TEXT NOT NULL DEFAULT 'all',
+      recipient_count INTEGER NOT NULL DEFAULT 0,
+      include_daily_deals BOOLEAN NOT NULL DEFAULT FALSE,
+      delivery_mode TEXT NOT NULL DEFAULT 'resend',
+      status TEXT NOT NULL DEFAULT 'sent',
+      sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+
+  await sql`
     CREATE TABLE IF NOT EXISTS store_settings (
       id TEXT PRIMARY KEY DEFAULT 'default',
       announcement_text TEXT NOT NULL DEFAULT 'Daily Deals Live — Up to 20% Off Selected Finds',

@@ -33,3 +33,12 @@ Open your Vercel project: https://vercel.com/tanilawal/nevora-dailyfinds
 1. Open **`https://nevora-dailyfinds.vercel.app/admin`** on desktop or phone.
 2. Enter her `ADMIN_PASSWORD` (stored securely in an `HttpOnly` signed session cookie for 7 days).
 3. Click **`Load 8 Starter Pieces`** to populate Neon Postgres with the starter catalog in one tap — or click **`+ Add New Product`** to upload her own products straight from her camera roll into Vercel Blob!
+
+---
+
+## Optional: Enable Live Email Pushes (Resend — Free 3,000 emails/month)
+1. Create a free account at https://resend.com and generate an API key (`re_...`).
+2. In **Vercel → Project Settings → Environment Variables**, add:
+   - `RESEND_API_KEY` = `re_xxxxxxxx`
+   - `EMAIL_FROM` = `NEVORA Lagos <hello@nevoradailyfinds.com>` *(once `nevoradailyfinds.com` is verified in Resend; defaults to `onboarding@resend.dev` for testing)*
+3. Redeploy — the **Email Pushes** tab inside `/admin` immediately switches to live inbox delivery!

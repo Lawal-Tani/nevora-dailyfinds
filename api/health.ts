@@ -7,5 +7,6 @@ export default function handler(_req: VercelRequest, res: VercelResponse) {
     configured: isDatabaseConfigured(),
     blobConfigured: Boolean((process.env.BLOB_READ_WRITE_TOKEN || '').trim()),
     adminConfigured: isAdminPasswordConfigured(),
+    emailConfigured: Boolean((process.env.RESEND_API_KEY || '').trim()),
   });
 }
