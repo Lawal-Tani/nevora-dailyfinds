@@ -14,6 +14,7 @@ import {
   CampaignAudience,
   EmailCampaign,
   EmailContact,
+  SenderDeskKey,
   addEmailSubscriber,
   removeEmailSubscriber,
   sendEmailCampaign,
@@ -21,6 +22,7 @@ import {
 
 interface EmailBroadcastTabProps {
   products: Product[];
+  emailDomain: string;
   emailConfigured: boolean;
   fromAddress: string;
   contacts: EmailContact[];
@@ -29,6 +31,18 @@ interface EmailBroadcastTabProps {
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
 }
+
+const SENDER_OPTIONS: Array<{
+  key: SenderDeskKey;
+  title: string;
+  localPart: string;
+  role: string;
+}> = [
+  { key: 'info', title: 'NEVORA Lagos', localPart: 'info', role: 'Drops & Newsletters' },
+  { key: 'help', title: 'NEVORA Client Care', localPart: 'help', role: 'Support & Updates' },
+  { key: 'orders', title: 'NEVORA Orders', localPart: 'orders', role: 'Dispatch Notices' },
+  { key: 'concierge', title: 'NEVORA Concierge', localPart: 'concierge', role: 'Bespoke Gifting' },
+];
 
 const TEMPLATES = [
   {
@@ -81,6 +95,7 @@ function formatShortDate(iso: string): string {
 
 export const EmailBroadcastTab: React.FC<EmailBroadcastTabProps> = ({
   products,
+  emailDomain,
   emailConfigured,
   fromAddress,
   contacts,
@@ -89,6 +104,8 @@ export const EmailBroadcastTab: React.FC<EmailBroadcastTabProps> = ({
   onNotice,
   onError,
 }) => {
+  const cleanDomain = emailDomain?.trim() || 'nevoradailyfinds.com';
+  const [senderKey, setSenderKey] = useState<SenderDeskKey>('info');
   const [audience, setAudience] = useState<CampaignAudience>('all');
   const [testEmail, setTestEmail] = useState('');
   const [subject, setSubject] = useState(TEMPLATES[0].subject);
@@ -125,6 +142,9 @@ export const EmailBroadcastTab: React.FC<EmailBroadcastTabProps> = ({
     [products]
   );
 
+  const activeSender = SENDER_OPTIONS.find((s) => s.key === senderKey) || SENDER_OPTIONS[0];
+  const activeSenderEmail = `${activeSender.localPart}@${cleanDomain}`;
+
   const applyTemplate = (tpl: (typeof TEMPLATES)[number]) => {
     setSubject(tpl.subject);
     setPreviewText(tpl.previewText);
@@ -133,6 +153,11 @@ export const EmailBroadcastTab: React.FC<EmailBroadcastTabProps> = ({
     setCtaLabel(tpl.ctaLabel);
     setCtaUrl(tpl.ctaUrl);
     setIncludeDailyDeals(tpl.includeDailyDeals);
+    if (tpl.id === 'gifting-note') {
+      setSenderKey('concierge');
+    } else {
+      setSenderKey('info');
+    }
   };
 
   const handleDispatch = async (saveOnly = false) => {
@@ -156,6 +181,7 @@ export const EmailBroadcastTab: React.FC<EmailBroadcastTabProps> = ({
         body: body.trim(),
         ctaLabel: ctaLabel.trim() || 'Explore the Edit',
         ctaUrl: ctaUrl.trim() || 'https://nevora-dailyfinds.vercel.app',
+        senderKey,
         audience,
         testEmail: audience === 'test' ? testEmail.trim() : undefined,
         includeDailyDeals,
@@ -278,6 +304,42 @@ export const EmailBroadcastTab: React.FC<EmailBroadcastTabProps> = ({
                   <span>{tpl.label}</span>
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Send From Identity (info@, help@, orders@, concierge@) */}
+          <div>
+            <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-2">
+              Send From Desk
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {SENDER_OPTIONS.map((opt) => {
+                const active = senderKey === opt.key;
+                const addr = `${opt.localPart}@${cleanDomain}`;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setSenderKey(opt.key)}
+                    className={`px-3.5 py-2.5 border text-left transition-colors ${
+                      active
+                        ? 'border-obsidian bg-obsidian text-alabaster'
+                        : 'border-stone-200 bg-alabaster text-stone-700 hover:border-stone-400'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium truncate">{addr}</span>
+                      <span
+                        className={`text-[9px] uppercase tracking-[0.14em] shrink-0 ${
+                          active ? 'text-gold-200' : 'text-stone-400'
+                        }`}
+                      >
+                        {opt.role}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -469,6 +531,20 @@ export const EmailBroadcastTab: React.FC<EmailBroadcastTabProps> = ({
           </div>
 
           <div className="bg-[#F3EFE8] border border-stone-200 p-4 sm:p-6">
+            {/* Inbox Header Metadata */}
+            <div className="mb-3 px-3.5 py-2.5 bg-porcelain border border-stone-200 text-[11px] text-stone-600 space-y-0.5">
+              <p className="truncate">
+                <span className="text-stone-400 mr-1.5">From:</span>
+                <span className="text-obsidian font-medium">
+                  {activeSender.title} &lt;{activeSenderEmail}&gt;
+                </span>
+              </p>
+              <p className="truncate">
+                <span className="text-stone-400 mr-1.5">Reply-To:</span>
+                <span className="text-gold-700">{activeSenderEmail}</span>
+              </p>
+            </div>
+
             <div className="bg-alabaster border border-stone-200 overflow-hidden shadow-sm">
               {/* Obsidian Header */}
               <div className="bg-obsidian text-center py-6 px-4">
@@ -656,6 +732,11 @@ export const EmailBroadcastTab: React.FC<EmailBroadcastTabProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-stone-500">
+                    {cmp.fromAddress && (
+                      <>
+                        From: <span className="text-obsidian">{cmp.fromAddress}</span> ·{' '}
+                      </>
+                    )}
                     Audience: <span className="text-obsidian">{cmp.audience}</span> ·{' '}
                     {cmp.recipientCount} recipient{cmp.recipientCount === 1 ? '' : 's'} ·{' '}
                     {formatShortDate(cmp.sentAt)}

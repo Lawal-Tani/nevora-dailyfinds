@@ -1109,7 +1109,22 @@ export default function App() {
                       <ArrowUpRight className="w-3 h-3" />
                     </a>
                   </li>
-                  <li>hello@nevora.ng</li>
+                  <li>
+                    <a
+                      href={`mailto:info@${storeSettings.emailDomain || 'nevoradailyfinds.com'}`}
+                      className="hover:text-alabaster transition-colors"
+                    >
+                      info@{storeSettings.emailDomain || 'nevoradailyfinds.com'}
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href={`mailto:help@${storeSettings.emailDomain || 'nevoradailyfinds.com'}`}
+                      className="hover:text-alabaster transition-colors"
+                    >
+                      help@{storeSettings.emailDomain || 'nevoradailyfinds.com'}
+                    </a>
+                  </li>
                   <li>Lagos, Nigeria</li>
                   <li className="text-stone-500">Mon – Sat · 9am – 6pm WAT</li>
                 </ul>

@@ -103,6 +103,7 @@ export async function ensureSchema(): Promise<void> {
       body TEXT NOT NULL,
       cta_label TEXT NOT NULL DEFAULT 'Explore the Edit',
       cta_url TEXT NOT NULL DEFAULT 'https://nevora-dailyfinds.vercel.app',
+      from_address TEXT NOT NULL DEFAULT 'NEVORA Lagos <info@nevoradailyfinds.com>',
       audience TEXT NOT NULL DEFAULT 'all',
       recipient_count INTEGER NOT NULL DEFAULT 0,
       include_daily_deals BOOLEAN NOT NULL DEFAULT FALSE,
@@ -113,10 +114,15 @@ export async function ensureSchema(): Promise<void> {
   `;
 
   await sql`
+    ALTER TABLE email_campaigns ADD COLUMN IF NOT EXISTS from_address TEXT NOT NULL DEFAULT 'NEVORA Lagos <info@nevoradailyfinds.com>'
+  `;
+
+  await sql`
     CREATE TABLE IF NOT EXISTS store_settings (
       id TEXT PRIMARY KEY DEFAULT 'default',
       announcement_text TEXT NOT NULL DEFAULT 'Daily Deals Live — Up to 20% Off Selected Finds',
       whatsapp_number TEXT NOT NULL DEFAULT '',
+      email_domain TEXT NOT NULL DEFAULT 'nevoradailyfinds.com',
       free_delivery_threshold INTEGER NOT NULL DEFAULT 100000,
       island_fee INTEGER NOT NULL DEFAULT 4500,
       lekki_fee INTEGER NOT NULL DEFAULT 5500,
@@ -124,6 +130,10 @@ export async function ensureSchema(): Promise<void> {
       nationwide_fee INTEGER NOT NULL DEFAULT 9500,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `;
+
+  await sql`
+    ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS email_domain TEXT NOT NULL DEFAULT 'nevoradailyfinds.com'
   `;
 
   await sql`

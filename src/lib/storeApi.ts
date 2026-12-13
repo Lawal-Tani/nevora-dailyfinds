@@ -60,6 +60,7 @@ export interface BespokeInquiry {
 export interface StoreSettings {
   announcementText: string;
   whatsappNumber: string;
+  emailDomain: string;
   freeDeliveryThreshold: number;
   islandFee: number;
   lekkiFee: number;
@@ -82,6 +83,7 @@ export interface EmailContact {
 }
 
 export type CampaignAudience = 'all' | 'subscribers' | 'customers' | 'test';
+export type SenderDeskKey = 'info' | 'help' | 'orders' | 'concierge';
 
 export interface EmailCampaign {
   id: string;
@@ -91,6 +93,7 @@ export interface EmailCampaign {
   body: string;
   ctaLabel: string;
   ctaUrl: string;
+  fromAddress?: string;
   audience: string;
   recipientCount: number;
   includeDailyDeals: boolean;
@@ -106,6 +109,7 @@ export interface SendCampaignPayload {
   body: string;
   ctaLabel: string;
   ctaUrl: string;
+  senderKey: SenderDeskKey;
   audience: CampaignAudience;
   testEmail?: string;
   includeDailyDeals: boolean;
@@ -115,6 +119,7 @@ export interface SendCampaignPayload {
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   announcementText: 'Daily Deals Live — Up to 20% Off Selected Finds',
   whatsappNumber: DEFAULT_WA_NUMBER,
+  emailDomain: 'nevoradailyfinds.com',
   freeDeliveryThreshold: FREE_DELIVERY_THRESHOLD,
   islandFee: 4500,
   lekkiFee: 5500,
@@ -630,6 +635,13 @@ export async function sendEmailCampaign(
     throw new Error('No recipients in this audience yet. Add a contact or send to a test email.');
   }
 
+  const senderLabels: Record<SenderDeskKey, string> = {
+    info: 'NEVORA Lagos <info@nevoradailyfinds.com>',
+    help: 'NEVORA Client Care <help@nevoradailyfinds.com>',
+    orders: 'NEVORA Studio Orders <orders@nevoradailyfinds.com>',
+    concierge: 'NEVORA Bespoke Gifting <concierge@nevoradailyfinds.com>',
+  };
+
   const campaign: EmailCampaign = {
     id: `cmp-${Date.now()}`,
     subject: payload.subject,
@@ -638,6 +650,7 @@ export async function sendEmailCampaign(
     body: payload.body,
     ctaLabel: payload.ctaLabel || 'Explore the Edit',
     ctaUrl: payload.ctaUrl || 'https://nevora-dailyfinds.vercel.app',
+    fromAddress: senderLabels[payload.senderKey || 'info'],
     audience: payload.audience === 'test' ? `test:${payload.testEmail}` : payload.audience,
     recipientCount: payload.saveOnly ? 0 : count,
     includeDailyDeals: payload.includeDailyDeals,

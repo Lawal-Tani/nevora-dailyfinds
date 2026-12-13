@@ -19,6 +19,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ? {
               announcementText: String(row.announcement_text),
               whatsappNumber: String(row.whatsapp_number || ''),
+              emailDomain: String(row.email_domain || 'nevoradailyfinds.com'),
               freeDeliveryThreshold: Number(row.free_delivery_threshold),
               islandFee: Number(row.island_fee),
               lekkiFee: Number(row.lekki_fee),
@@ -36,6 +37,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         b.announcementText || 'Daily Deals Live — Up to 20% Off Selected Finds'
       ).trim();
       const whatsappNumber = String(b.whatsappNumber || '').replace(/[^\d]/g, '');
+      const emailDomain = String(b.emailDomain || 'nevoradailyfinds.com')
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .replace(/^www\./, '')
+        .replace(/\/.*$/, '') || 'nevoradailyfinds.com';
       const freeDeliveryThreshold = Math.max(0, Math.round(Number(b.freeDeliveryThreshold) || 0));
       const islandFee = Math.max(0, Math.round(Number(b.islandFee) || 0));
       const lekkiFee = Math.max(0, Math.round(Number(b.lekkiFee) || 0));
@@ -44,15 +51,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       await sql`
         INSERT INTO store_settings (
-          id, announcement_text, whatsapp_number, free_delivery_threshold,
+          id, announcement_text, whatsapp_number, email_domain, free_delivery_threshold,
           island_fee, lekki_fee, mainland_fee, nationwide_fee, updated_at
         ) VALUES (
-          'default', ${announcementText}, ${whatsappNumber}, ${freeDeliveryThreshold},
+          'default', ${announcementText}, ${whatsappNumber}, ${emailDomain}, ${freeDeliveryThreshold},
           ${islandFee}, ${lekkiFee}, ${mainlandFee}, ${nationwideFee}, NOW()
         )
         ON CONFLICT (id) DO UPDATE SET
           announcement_text = EXCLUDED.announcement_text,
           whatsapp_number = EXCLUDED.whatsapp_number,
+          email_domain = EXCLUDED.email_domain,
           free_delivery_threshold = EXCLUDED.free_delivery_threshold,
           island_fee = EXCLUDED.island_fee,
           lekki_fee = EXCLUDED.lekki_fee,
@@ -65,6 +73,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         settings: {
           announcementText,
           whatsappNumber,
+          emailDomain,
           freeDeliveryThreshold,
           islandFee,
           lekkiFee,

@@ -10,6 +10,33 @@ interface DealSnippet {
   image: string;
 }
 
+const SENDER_DESKS: Record<string, { displayName: string; localPart: string }> = {
+  info: { displayName: 'NEVORA Lagos', localPart: 'info' },
+  help: { displayName: 'NEVORA Client Care', localPart: 'help' },
+  orders: { displayName: 'NEVORA Studio Orders', localPart: 'orders' },
+  concierge: { displayName: 'NEVORA Bespoke Gifting', localPart: 'concierge' },
+};
+
+function resolveSender(senderKey: string, domain: string): {
+  labelFrom: string;
+  replyToEmail: string;
+  resendFrom: string;
+} {
+  const desk = SENDER_DESKS[senderKey] || SENDER_DESKS.info;
+  const cleanDomain = domain.trim().toLowerCase() || 'nevoradailyfinds.com';
+  const deskEmail = `${desk.localPart}@${cleanDomain}`;
+  const labelFrom = `${desk.displayName} <${deskEmail}>`;
+
+  // Use custom domain directly if EMAIL_DOMAIN (or custom EMAIL_FROM) is verified in Resend
+  const verifiedDomain = (process.env.EMAIL_DOMAIN || '').trim().toLowerCase();
+  const explicitFrom = (process.env.EMAIL_FROM || '').trim();
+  const resendFrom = verifiedDomain
+    ? `${desk.displayName} <${desk.localPart}@${verifiedDomain}>`
+    : explicitFrom || 'NEVORA Lagos <onboarding@resend.dev>';
+
+  return { labelFrom, replyToEmail: deskEmail, resendFrom };
+}
+
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -202,7 +229,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       return res.status(200).json({
         emailConfigured: Boolean((process.env.RESEND_API_KEY || '').trim()),
-        fromAddress: (process.env.EMAIL_FROM || 'NEVORA Lagos <onboarding@resend.dev>').trim(),
+        verifiedDomain: (process.env.EMAIL_DOMAIN || '').trim().toLowerCase(),
+        fromAddress: (process.env.EMAIL_FROM || 'NEVORA Lagos <info@nevoradailyfinds.com>').trim(),
         contacts: Array.from(contactMap.values()),
         campaigns: campaignRows.map((c) => ({
           id: String(c.id),
@@ -212,6 +240,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           body: String(c.body),
           ctaLabel: String(c.cta_label),
           ctaUrl: String(c.cta_url),
+          fromAddress: String(c.from_address || 'NEVORA Lagos <info@nevoradailyfinds.com>'),
           audience: String(c.audience),
           recipientCount: Number(c.recipient_count),
           includeDailyDeals: Boolean(c.include_daily_deals),
@@ -253,10 +282,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const body = String(b.body || '').trim();
       const ctaLabel = String(b.ctaLabel || 'Explore the Edit').trim();
       const ctaUrl = String(b.ctaUrl || 'https://nevora-dailyfinds.vercel.app').trim();
+      const senderKey = String(b.senderKey || 'info').trim().toLowerCase();
       const audience = String(b.audience || 'all');
       const testEmail = String(b.testEmail || '').trim().toLowerCase();
       const includeDailyDeals = Boolean(b.includeDailyDeals);
       const saveOnly = Boolean(b.saveOnly);
+
+      const settingsRows = await sql`SELECT email_domain FROM store_settings WHERE id = 'default' LIMIT 1`;
+      const activeDomain = String(settingsRows[0]?.email_domain || 'nevoradailyfinds.com');
+      const sender = resolveSender(senderKey, activeDomain);
 
       if (!subject || !body) {
         return res.status(400).json({ error: 'Subject line and email message are required.' });
@@ -320,7 +354,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
 
       const resendKey = (process.env.RESEND_API_KEY || '').trim();
-      const fromAddress = (process.env.EMAIL_FROM || 'NEVORA Lagos <onboarding@resend.dev>').trim();
 
       let deliveryMode: 'resend' | 'logged' = 'logged';
       let status: 'sent' | 'draft' | 'partial' = saveOnly ? 'draft' : 'sent';
@@ -333,7 +366,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         for (let i = 0; i < recipients.length; i += 100) {
           const chunk = recipients.slice(i, i + 100);
           const batchPayload = chunk.map((to) => ({
-            from: fromAddress,
+            from: sender.resendFrom,
+            reply_to: sender.replyToEmail,
             to: [to],
             subject,
             html,
@@ -368,10 +402,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const id = `cmp-${crypto.randomBytes(4).toString('hex')}`;
       const inserted = await sql`
         INSERT INTO email_campaigns (
-          id, subject, preview_text, heading, body, cta_label, cta_url,
+          id, subject, preview_text, heading, body, cta_label, cta_url, from_address,
           audience, recipient_count, include_daily_deals, delivery_mode, status
         ) VALUES (
-          ${id}, ${subject}, ${previewText}, ${heading}, ${body}, ${ctaLabel}, ${ctaUrl},
+          ${id}, ${subject}, ${previewText}, ${heading}, ${body}, ${ctaLabel}, ${ctaUrl}, ${sender.labelFrom},
           ${audience === 'test' ? `test:${testEmail}` : audience},
           ${deliveredCount}, ${includeDailyDeals}, ${deliveryMode}, ${status}
         )
@@ -389,6 +423,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           body: String(row.body),
           ctaLabel: String(row.cta_label),
           ctaUrl: String(row.cta_url),
+          fromAddress: String(row.from_address || sender.labelFrom),
           audience: String(row.audience),
           recipientCount: Number(row.recipient_count),
           includeDailyDeals: Boolean(row.include_daily_deals),

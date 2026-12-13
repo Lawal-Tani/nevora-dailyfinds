@@ -919,6 +919,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {tab === 'emails' && (
           <EmailBroadcastTab
             products={products}
+            emailDomain={settings.emailDomain}
             emailConfigured={emailConfigured}
             fromAddress={emailFromAddress}
             contacts={emailContacts}
@@ -1018,6 +1019,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
+                  Brand Email Domain
+                </label>
+                <input
+                  type="text"
+                  placeholder="nevoradailyfinds.com"
+                  value={settingsForm.emailDomain}
+                  onChange={(e) =>
+                    setSettingsForm({ ...settingsForm, emailDomain: e.target.value })
+                  }
+                  className="w-full bg-alabaster border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian focus:outline-none focus:border-obsidian"
+                />
+                <p className="mt-1 text-[10px] text-stone-400">
+                  Powers info@, help@, orders@ &amp; concierge@ across the site
+                </p>
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
                   WhatsApp Concierge Number
                 </label>
                 <input
@@ -1033,23 +1051,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   International format without + (e.g. 2348091234567)
                 </p>
               </div>
-              <div>
-                <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
-                  Free Lagos Island Delivery Above (₦)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={settingsForm.freeDeliveryThreshold}
-                  onChange={(e) =>
-                    setSettingsForm({
-                      ...settingsForm,
-                      freeDeliveryThreshold: Number(e.target.value) || 0,
-                    })
-                  }
-                  className="w-full bg-alabaster border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian focus:outline-none focus:border-obsidian"
-                />
-              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] uppercase tracking-[0.18em] text-stone-500 mb-1.5">
+                Free Lagos Island Delivery Above (₦)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={settingsForm.freeDeliveryThreshold}
+                onChange={(e) =>
+                  setSettingsForm({
+                    ...settingsForm,
+                    freeDeliveryThreshold: Number(e.target.value) || 0,
+                  })
+                }
+                className="w-full bg-alabaster border border-stone-300 px-3.5 py-2.5 text-xs text-obsidian focus:outline-none focus:border-obsidian"
+              />
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2 border-t border-stone-200">
