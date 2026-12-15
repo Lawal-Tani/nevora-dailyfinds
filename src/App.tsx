@@ -18,10 +18,12 @@ import {
 } from './data/products';
 import {
   DEFAULT_STORE_SETTINGS,
+  StoreOrder,
   StoreSettings,
   fetchCatalog,
   fetchStoreSettings,
   subscribeNewsletter,
+  verifyPaystackOrder,
 } from './lib/storeApi';
 import { Header } from './components/Header';
 import { NevoraEmblem, NevoraLogo } from './components/NevoraLogo';
@@ -31,6 +33,7 @@ import { CartDrawer, CartItem } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
 import { SearchOverlay } from './components/SearchOverlay';
 import { BespokeModal } from './components/BespokeModal';
+import { TrackOrderModal } from './components/TrackOrderModal';
 import { AdminDashboard } from './components/AdminDashboard';
 
 type SortOption = 'featured' | 'deals-first' | 'price-asc' | 'price-desc' | 'alpha-asc';
@@ -67,15 +70,44 @@ export default function App() {
   const [priceBand, setPriceBand] = useState<PriceBand>('all');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [cartItems, setCartItems] = useState<CartItem[]>(() => {
+    try {
+      const raw = localStorage.getItem('nevora_bag_v1');
+      return raw ? (JSON.parse(raw) as CartItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [bagOpen, setBagOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [verifiedCheckoutOrder, setVerifiedCheckoutOrder] = useState<StoreOrder | null>(null);
+  const [trackOrderOpen, setTrackOrderOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [savedIds, setSavedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('nevora_saved_v1');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [showingSavedOnly, setShowingSavedOnly] = useState(false);
-  const [giftWrap, setGiftWrap] = useState(true);
-  const [giftNote, setGiftNote] = useState('');
+  const [giftWrap, setGiftWrap] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('nevora_gift_wrap_v1');
+      return raw === null ? true : JSON.parse(raw) === true;
+    } catch {
+      return true;
+    }
+  });
+  const [giftNote, setGiftNote] = useState<string>(() => {
+    try {
+      return localStorage.getItem('nevora_gift_note_v1') || '';
+    } catch {
+      return '';
+    }
+  });
   const [bespokeOpen, setBespokeOpen] = useState(false);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterJoined, setNewsletterJoined] = useState(false);
@@ -110,6 +142,41 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    try {
+      localStorage.setItem('nevora_bag_v1', JSON.stringify(cartItems));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [cartItems]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('nevora_saved_v1', JSON.stringify(savedIds));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [savedIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('nevora_gift_wrap_v1', JSON.stringify(giftWrap));
+      localStorage.setItem('nevora_gift_note_v1', giftNote);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [giftWrap, giftNote]);
+
+  const refreshLiveCatalog = () => {
+    fetchCatalog()
+      .then(({ products: loadedProducts }) => {
+        if (loadedProducts.length > 0) {
+          setCatalog(loadedProducts);
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
     let active = true;
     Promise.all([fetchCatalog(), fetchStoreSettings()])
       .then(([{ products: loadedProducts }, loadedSettings]) => {
@@ -122,6 +189,32 @@ export default function App() {
       .catch(() => {
         // Keep curated fallback catalog cleanly
       });
+
+    // Auto-verify Paystack redirect (?payment_ref=NEV-...)
+    const params = new URLSearchParams(window.location.search);
+    const payRef = params.get('payment_ref') || params.get('reference') || params.get('trxref');
+    if (payRef) {
+      verifyPaystackOrder(payRef)
+        .then((res) => {
+          if (!active) return;
+          if (res.verified && res.order) {
+            setVerifiedCheckoutOrder(res.order);
+            setCheckoutOpen(true);
+            setCartItems([]);
+            setGiftNote('');
+            refreshLiveCatalog();
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('payment_ref');
+          url.searchParams.delete('reference');
+          url.searchParams.delete('trxref');
+          window.history.replaceState({}, '', url.pathname + url.search);
+        });
+    }
+
     return () => {
       active = false;
     };
@@ -323,6 +416,7 @@ export default function App() {
         }}
         showingSavedOnly={showingSavedOnly}
         onOpenBespoke={() => setBespokeOpen(true)}
+        onOpenTrackOrder={() => setTrackOrderOpen(true)}
       />
 
       <main className="flex-1">
@@ -1069,6 +1163,15 @@ export default function App() {
                   <li>
                     <button
                       type="button"
+                      onClick={() => setTrackOrderOpen(true)}
+                      className="hover:text-alabaster transition-colors"
+                    >
+                      Track Your Order
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
                       onClick={() => setBespokeOpen(true)}
                       className="hover:text-alabaster transition-colors"
                     >
@@ -1159,6 +1262,14 @@ export default function App() {
         onClose={() => setSelectedProduct(null)}
         onToggleSave={handleToggleSave}
         onAddToBag={handleAddToBag}
+        onProductStatsUpdated={(productId, rating, reviewCount) => {
+          setCatalog((prev) =>
+            prev.map((p) => (p.id === productId ? { ...p, rating, reviewCount } : p))
+          );
+          setSelectedProduct((prev) =>
+            prev && prev.id === productId ? { ...prev, rating, reviewCount } : prev
+          );
+        }}
       />
 
       <CartDrawer
@@ -1181,7 +1292,12 @@ export default function App() {
         giftWrap={giftWrap}
         giftNote={giftNote}
         settings={storeSettings}
-        onClose={() => setCheckoutOpen(false)}
+        verifiedOrder={verifiedCheckoutOrder}
+        onClose={() => {
+          setVerifiedCheckoutOrder(null);
+          setCheckoutOpen(false);
+        }}
+        onOrderCreated={() => refreshLiveCatalog()}
         onOrderComplete={() => {
           setCartItems([]);
           setGiftNote('');
@@ -1198,6 +1314,8 @@ export default function App() {
       />
 
       <BespokeModal open={bespokeOpen} onClose={() => setBespokeOpen(false)} />
+
+      <TrackOrderModal open={trackOrderOpen} onClose={() => setTrackOrderOpen(false)} />
 
       {/* Understated Toast Notification */}
       {toastMessage && !bagOpen && !checkoutOpen && (

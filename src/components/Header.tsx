@@ -16,6 +16,7 @@ interface HeaderProps {
   onToggleSavedFilter: () => void;
   showingSavedOnly: boolean;
   onOpenBespoke: () => void;
+  onOpenTrackOrder: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -30,6 +31,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleSavedFilter,
   showingSavedOnly,
   onOpenBespoke,
+  onOpenTrackOrder,
 }) => {
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -164,7 +166,15 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Right: Utilities */}
-          <div className="flex items-center justify-end gap-4 sm:gap-6">
+          <div className="flex items-center justify-end gap-4 sm:gap-5">
+            <button
+              type="button"
+              onClick={onOpenTrackOrder}
+              className="hidden xl:inline-flex text-[11px] uppercase tracking-[0.18em] text-stone-600 hover:text-obsidian transition-colors editorial-link whitespace-nowrap"
+            >
+              Track Order
+            </button>
+
             <button
               type="button"
               onClick={onOpenBespoke}
@@ -268,6 +278,16 @@ export const Header: React.FC<HeaderProps> = ({
               className="text-left py-1.5 border-b border-stone-200/70"
             >
               Bespoke &amp; Corporate Gifting
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenTrackOrder();
+              }}
+              className="text-left py-1.5 border-b border-stone-200/70"
+            >
+              Track Your Order
             </button>
             <button
               type="button"

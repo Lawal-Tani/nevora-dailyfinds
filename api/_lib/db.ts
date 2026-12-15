@@ -76,6 +76,21 @@ export async function ensureSchema(): Promise<void> {
       payment_method TEXT NOT NULL CHECK (payment_method IN ('paystack', 'whatsapp')),
       payment_status TEXT NOT NULL DEFAULT 'pending' CHECK (payment_status IN ('pending', 'paid', 'refunded')),
       fulfillment_status TEXT NOT NULL DEFAULT 'pending' CHECK (fulfillment_status IN ('pending', 'confirmed', 'dispatched', 'delivered', 'cancelled')),
+      paystack_reference TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+
+  await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS paystack_reference TEXT`;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS product_reviews (
+      id TEXT PRIMARY KEY,
+      product_id TEXT NOT NULL,
+      reviewer_name TEXT NOT NULL,
+      reviewer_location TEXT NOT NULL DEFAULT 'Lagos',
+      rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+      comment TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;

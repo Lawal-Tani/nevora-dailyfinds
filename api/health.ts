@@ -8,5 +8,6 @@ export default function handler(_req: VercelRequest, res: VercelResponse) {
     blobConfigured: Boolean((process.env.BLOB_READ_WRITE_TOKEN || '').trim()),
     adminConfigured: isAdminPasswordConfigured(),
     emailConfigured: Boolean((process.env.RESEND_API_KEY || '').trim()),
+    paystackConfigured: Boolean((process.env.PAYSTACK_SECRET_KEY || '').trim()),
   });
 }

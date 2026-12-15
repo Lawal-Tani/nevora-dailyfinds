@@ -14,6 +14,7 @@ import {
   Settings,
   ShoppingBag,
   Sparkles,
+  Star,
   Tag,
   Trash2,
   Upload,
@@ -29,9 +30,12 @@ import {
   FulfillmentStatus,
   InquiryStatus,
   PaymentStatus,
+  ProductReview,
   StoreOrder,
   StoreSettings,
   checkAdminStatus,
+  deleteProductReview,
+  fetchAllReviews,
   fetchBespokeInquiries,
   fetchEmailStudioData,
   fetchOrders,
@@ -46,7 +50,7 @@ import {
   upsertProduct,
 } from '../lib/storeApi';
 
-type AdminTab = 'products' | 'orders' | 'emails' | 'inquiries' | 'settings';
+type AdminTab = 'products' | 'orders' | 'emails' | 'reviews' | 'inquiries' | 'settings';
 
 interface AdminDashboardProps {
   products: Product[];
@@ -103,6 +107,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [authMode, setAuthMode] = useState<'neon' | 'demo'>('demo');
   const [blobReady, setBlobReady] = useState(false);
   const [adminPasswordReady, setAdminPasswordReady] = useState(false);
+  const [paystackReady, setPaystackReady] = useState(false);
   const [isAuthed, setIsAuthed] = useState(false);
 
   const [loginPassword, setLoginPassword] = useState('');
@@ -112,6 +117,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [tab, setTab] = useState<AdminTab>('products');
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [inquiries, setInquiries] = useState<BespokeInquiry[]>([]);
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [emailConfigured, setEmailConfigured] = useState(false);
   const [emailFromAddress, setEmailFromAddress] = useState('NEVORA Lagos <hello@nevoradailyfinds.com>');
   const [emailContacts, setEmailContacts] = useState<EmailContact[]>([]);
@@ -153,9 +159,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const loadAdminRecords = async () => {
     try {
-      const [ord, inq] = await Promise.all([fetchOrders(), fetchBespokeInquiries()]);
+      const [ord, inq, revs] = await Promise.all([
+        fetchOrders(),
+        fetchBespokeInquiries(),
+        fetchAllReviews().catch(() => [] as ProductReview[]),
+      ]);
       setOrders(ord);
       setInquiries(inq);
+      setReviews(revs);
       await loadEmailStudio();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Unable to load studio records.');
@@ -169,6 +180,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setAuthMode(state.mode);
       setBlobReady(state.blobConfigured);
       setAdminPasswordReady(state.adminConfigured);
+      setPaystackReady(state.paystackConfigured);
       setIsAuthed(state.authenticated);
       setAuthChecking(false);
       if (state.authenticated) {
@@ -394,6 +406,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleDeleteReview = async (rev: ProductReview) => {
+    try {
+      await deleteProductReview(rev.id);
+      setReviews((prev) => prev.filter((r) => r.id !== rev.id));
+      flashNotice('Review removed.');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to remove review.');
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingSettings(true);
@@ -576,6 +598,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               { id: 'products' as const, label: 'Products & Daily Deals', icon: Package },
               { id: 'orders' as const, label: `Orders (${orders.length})`, icon: ShoppingBag },
               { id: 'emails' as const, label: `Email Pushes (${emailContacts.length})`, icon: Mail },
+              { id: 'reviews' as const, label: `Reviews (${reviews.length})`, icon: Star },
               { id: 'inquiries' as const, label: `Bespoke (${inquiries.length})`, icon: Sparkles },
               { id: 'settings' as const, label: 'Store Settings', icon: Settings },
             ].map((item) => {
@@ -935,7 +958,65 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* ============================================================
-            TAB 4: BESPOKE INQUIRIES
+            TAB 4: CUSTOMER REVIEWS MODERATION
+        ============================================================ */}
+        {tab === 'reviews' && (
+          <div className="space-y-4">
+            {reviews.length === 0 ? (
+              <div className="bg-porcelain border border-stone-200 py-16 px-6 text-center">
+                <Star className="w-7 h-7 stroke-[1.2] text-stone-400 mx-auto mb-3" />
+                <p className="font-serif text-2xl text-obsidian">No written reviews yet</p>
+                <p className="mt-1.5 text-xs text-stone-500">
+                  Client ratings and written reviews posted on product pages appear here for
+                  moderation.
+                </p>
+              </div>
+            ) : (
+              reviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="bg-porcelain border border-stone-200 p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-serif text-xl text-obsidian">{rev.reviewerName}</span>
+                      <span className="text-[10px] uppercase tracking-[0.16em] px-2 py-0.5 bg-stone-100 text-stone-700">
+                        {rev.productName || rev.productId}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5">
+                        {[1, 2, 3, 4, 5].map((i) => (
+                          <Star
+                            key={i}
+                            className={`w-3 h-3 ${
+                              i <= rev.rating ? 'fill-obsidian text-obsidian' : 'text-stone-300'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs text-stone-700 leading-relaxed">{rev.comment}</p>
+                    <p className="mt-1 text-[11px] text-stone-400">
+                      {rev.reviewerLocation} · {formatDate(rev.createdAt)}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteReview(rev)}
+                    className="p-2 border border-stone-300 text-stone-500 hover:border-red-600 hover:text-red-600 transition-colors shrink-0 self-start"
+                    title="Remove review"
+                    aria-label="Remove review"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* ============================================================
+            TAB 5: BESPOKE INQUIRIES
         ============================================================ */}
         {tab === 'inquiries' && (
           <div className="space-y-4">
@@ -1134,6 +1215,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   }
                   className="w-full bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian"
                 />
+              </div>
+            </div>
+
+            <div className="p-4 bg-alabaster border border-stone-200 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.16em] text-stone-400">
+                  Neon Postgres &amp; Blob
+                </p>
+                <p className="mt-1 font-medium text-obsidian">
+                  {authMode === 'neon' ? 'Connected Live' : 'Demo Mode'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.16em] text-stone-400">
+                  Paystack Checkout
+                </p>
+                <p className="mt-1 font-medium text-obsidian">
+                  {paystackReady ? 'Live (PAYSTACK_SECRET_KEY set)' : 'Pending PAYSTACK_SECRET_KEY'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.16em] text-stone-400">
+                  Resend Email Pushes
+                </p>
+                <p className="mt-1 font-medium text-obsidian">
+                  {emailConfigured ? 'Live (RESEND_API_KEY set)' : 'Pending RESEND_API_KEY'}
+                </p>
               </div>
             </div>
 

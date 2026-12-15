@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Gift, Heart, Star, Tag, Truck, X } from 'lucide-react';
 import { Product, formatNaira } from '../data/products';
+import {
+  ProductReview,
+  fetchProductReviews,
+  submitProductReview,
+} from '../lib/storeApi';
 
 interface ProductModalProps {
   product: Product | null;
@@ -8,6 +13,7 @@ interface ProductModalProps {
   onClose: () => void;
   onToggleSave: (productId: string) => void;
   onAddToBag: (product: Product, variant: string, quantity: number) => void;
+  onProductStatsUpdated?: (productId: string, rating: number, reviewCount: number) => void;
 }
 
 export const ProductModal: React.FC<ProductModalProps> = ({
@@ -16,16 +22,35 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   onClose,
   onToggleSave,
   onAddToBag,
+  onProductStatsUpdated,
 }) => {
   const [selectedVariant, setSelectedVariant] = useState<string>('');
   const [quantity, setQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
+
+  // Live Customer Reviews state
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [loadingReviews, setLoadingReviews] = useState(false);
+  const [showReviewForm, setShowReviewForm] = useState(false);
+  const [reviewerName, setReviewerName] = useState('');
+  const [reviewerLocation, setReviewerLocation] = useState('Lagos');
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (product) {
       setSelectedVariant(product.variants[0]);
       setQuantity(1);
       setJustAdded(false);
+      setShowReviewForm(false);
+      setReviewNotice(null);
+      setLoadingReviews(true);
+      fetchProductReviews(product.id)
+        .then((list) => setReviews(list))
+        .catch(() => setReviews([]))
+        .finally(() => setLoadingReviews(false));
     }
   }, [product]);
 
@@ -58,6 +83,33 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setJustAdded(false);
       onClose();
     }, 550);
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewerName.trim() || !reviewComment.trim()) return;
+    setSubmittingReview(true);
+    setReviewNotice(null);
+    try {
+      const { review, stats } = await submitProductReview({
+        productId: product.id,
+        reviewerName: reviewerName.trim(),
+        reviewerLocation: reviewerLocation.trim() || 'Lagos, Nigeria',
+        rating: reviewRating,
+        comment: reviewComment.trim(),
+      });
+      setReviews((prev) => [review, ...prev]);
+      onProductStatsUpdated?.(product.id, stats.rating, stats.reviewCount);
+      setReviewerName('');
+      setReviewComment('');
+      setReviewRating(5);
+      setShowReviewForm(false);
+      setReviewNotice('Thank you — your review is now live.');
+    } catch (err) {
+      setReviewNotice(err instanceof Error ? err.message : 'Unable to post review right now.');
+    } finally {
+      setSubmittingReview(false);
+    }
   };
 
   return (
@@ -288,6 +340,133 @@ export const ProductModal: React.FC<ProductModalProps> = ({
             >
               <Heart className={`w-4 h-4 stroke-[1.5] ${isSaved ? 'fill-gold-500 text-gold-500' : ''}`} />
             </button>
+          </div>
+
+          {/* Live Customer Reviews Section */}
+          <div className="mt-8 pt-6 border-t border-stone-200 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-stone-600 font-medium">
+                Client Reviews ({reviews.length || product.reviewCount || 0})
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowReviewForm((v) => !v)}
+                className="text-[10px] uppercase tracking-[0.18em] text-gold-600 hover:text-obsidian underline underline-offset-4"
+              >
+                {showReviewForm ? 'Cancel' : 'Write a Review'}
+              </button>
+            </div>
+
+            {reviewNotice && (
+              <p className="text-xs text-gold-700 bg-gold-100/50 border border-gold-300/60 px-3 py-2">
+                {reviewNotice}
+              </p>
+            )}
+
+            {showReviewForm && (
+              <form
+                onSubmit={handleSubmitReview}
+                className="p-4 bg-porcelain border border-stone-200 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] uppercase tracking-[0.16em] text-stone-500">
+                    Your Rating
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((starVal) => (
+                      <button
+                        key={starVal}
+                        type="button"
+                        onClick={() => setReviewRating(starVal)}
+                        className="p-0.5"
+                        aria-label={`Rate ${starVal} stars`}
+                      >
+                        <Star
+                          className={`w-4 h-4 ${
+                            starVal <= reviewRating
+                              ? 'fill-obsidian text-obsidian'
+                              : 'text-stone-300'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    required
+                    type="text"
+                    value={reviewerName}
+                    onChange={(e) => setReviewerName(e.target.value)}
+                    placeholder="Your Name"
+                    className="bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian focus:outline-none focus:border-obsidian"
+                  />
+                  <input
+                    type="text"
+                    value={reviewerLocation}
+                    onChange={(e) => setReviewerLocation(e.target.value)}
+                    placeholder="City (e.g. Ikoyi, Lagos)"
+                    className="bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian focus:outline-none focus:border-obsidian"
+                  />
+                </div>
+
+                <textarea
+                  required
+                  rows={2}
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  placeholder="Share how this piece feels in your space..."
+                  className="w-full bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian focus:outline-none focus:border-obsidian resize-none"
+                />
+
+                <button
+                  type="submit"
+                  disabled={submittingReview}
+                  className="w-full py-2.5 bg-obsidian text-alabaster text-[10px] uppercase tracking-[0.2em] hover:bg-gold-600 transition-colors disabled:opacity-60"
+                >
+                  {submittingReview ? 'Publishing…' : 'Publish Review'}
+                </button>
+              </form>
+            )}
+
+            {loadingReviews ? (
+              <p className="text-xs text-stone-400">Loading reviews…</p>
+            ) : reviews.length === 0 ? (
+              <p className="text-xs text-stone-500">
+                Be the first client to share a written note on this piece.
+              </p>
+            ) : (
+              <div className="space-y-3 max-h-48 overflow-y-auto pr-1">
+                {reviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="p-3 bg-porcelain border border-stone-200/80 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-obsidian">
+                        {rev.reviewerName}
+                        <span className="font-normal text-stone-400">
+                          {' '}
+                          · {rev.reviewerLocation}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-0.5">
+                        {[1, 2, 3, 4, 5].map((i) => (
+                          <Star
+                            key={i}
+                            className={`w-2.5 h-2.5 ${
+                              i <= rev.rating ? 'fill-obsidian text-obsidian' : 'text-stone-300'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-600 leading-relaxed">{rev.comment}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

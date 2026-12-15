@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Copy, CreditCard, ExternalLink, Lock, MessageCircle, X } from 'lucide-react';
 import { formatNaira } from '../data/products';
 import {
   DEFAULT_STORE_SETTINGS,
+  StoreOrder,
   StoreSettings,
   buildDeliveryZones,
+  initializePaystackOrder,
   submitOrder,
 } from '../lib/storeApi';
 import { CartItem } from './CartDrawer';
@@ -16,7 +18,9 @@ interface CheckoutModalProps {
   giftWrap: boolean;
   giftNote: string;
   settings?: StoreSettings;
+  verifiedOrder?: StoreOrder | null;
   onClose: () => void;
+  onOrderCreated?: (order: StoreOrder) => void;
   onOrderComplete: () => void;
 }
 
@@ -26,7 +30,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   giftWrap,
   giftNote,
   settings = DEFAULT_STORE_SETTINGS,
+  verifiedOrder = null,
   onClose,
+  onOrderCreated,
   onOrderComplete,
 }) => {
   const deliveryZones = buildDeliveryZones(settings);
@@ -39,8 +45,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'paystack' | 'whatsapp'>('paystack');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [orderRef, setOrderRef] = useState<string | null>(null);
+  const [completedOrder, setCompletedOrder] = useState<StoreOrder | null>(verifiedOrder);
   const [copiedSummary, setCopiedSummary] = useState(false);
+
+  useEffect(() => {
+    if (verifiedOrder) {
+      setCompletedOrder(verifiedOrder);
+    }
+  }, [verifiedOrder]);
 
   if (!open) return null;
 
@@ -56,59 +68,53 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const shippingFee = qualifiesForFreeIsland ? 0 : selectedZone.fee;
   const total = subtotal + shippingFee;
 
-  const buildOrderSummaryText = (ref: string) => {
-    const lines = [
-      `NEVORA Order ${ref}`,
-      `Client: ${fullName} (${phone})`,
-      `Delivery: ${selectedZone.label}`,
-      address ? `Address: ${address}` : null,
-      '',
-      'Items:',
-      ...items.map(
-        (i) =>
-          `• ${i.product.name} (${i.variant}) × ${i.quantity} — ${formatNaira(
-            getItemUnitPrice(i) * i.quantity
-          )}`
-      ),
-      '',
-      giftWrap ? `Gift Wrapping: Complimentary${giftNote ? ` — Note: "${giftNote}"` : ''}` : null,
-      `Delivery Fee: ${shippingFee === 0 ? 'Complimentary' : formatNaira(shippingFee)}`,
-      `Total: ${formatNaira(total)}`,
-    ].filter(Boolean);
-    return lines.join('\n');
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     setSubmitError(null);
     const ref = `NEV-${Math.floor(100000 + Math.random() * 900000)}`;
 
+    const payload = {
+      orderRef: ref,
+      customerName: fullName.trim(),
+      customerEmail: email.trim(),
+      customerPhone: phone.trim(),
+      deliveryZoneId: selectedZone.id,
+      deliveryZoneLabel: selectedZone.label,
+      deliveryAddress: zoneId === 'pickup' ? 'Lagos Studio Collection' : address.trim(),
+      items: items.map((i) => ({
+        productId: i.product.id,
+        name: i.product.name,
+        variant: i.variant,
+        quantity: i.quantity,
+        unitPrice: getItemUnitPrice(i),
+        image: i.product.image,
+      })),
+      giftWrap,
+      giftNote: giftWrap ? giftNote.trim() : '',
+      subtotal,
+      shippingFee,
+      total,
+      paymentMethod,
+    };
+
     try {
-      await submitOrder({
-        orderRef: ref,
-        customerName: fullName.trim(),
-        customerEmail: email.trim(),
-        customerPhone: phone.trim(),
-        deliveryZoneId: selectedZone.id,
-        deliveryZoneLabel: selectedZone.label,
-        deliveryAddress: zoneId === 'pickup' ? 'Lagos Studio Collection' : address.trim(),
-        items: items.map((i) => ({
-          productId: i.product.id,
-          name: i.product.name,
-          variant: i.variant,
-          quantity: i.quantity,
-          unitPrice: getItemUnitPrice(i),
-          image: i.product.image,
-        })),
-        giftWrap,
-        giftNote: giftWrap ? giftNote.trim() : '',
-        subtotal,
-        shippingFee,
-        total,
-        paymentMethod,
-      });
-      setOrderRef(ref);
+      if (paymentMethod === 'paystack') {
+        const res = await initializePaystackOrder(payload);
+        onOrderCreated?.(res.order);
+        if (res.mode === 'paystack' && res.authorizationUrl) {
+          onOrderComplete();
+          window.location.href = res.authorizationUrl;
+          return;
+        }
+        setCompletedOrder(res.order);
+        onOrderComplete();
+      } else {
+        const saved = await submitOrder(payload);
+        onOrderCreated?.(saved);
+        setCompletedOrder(saved);
+        onOrderComplete();
+      }
     } catch (err) {
       setSubmitError(
         err instanceof Error ? err.message : 'Unable to save your order right now. Please retry.'
@@ -119,20 +125,47 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   const handleDone = () => {
-    setOrderRef(null);
+    setCompletedOrder(null);
     setFullName('');
     setEmail('');
     setPhone('');
     setAddress('');
     setSubmitError(null);
-    onOrderComplete();
     onClose();
   };
 
+  const orderRef = completedOrder?.orderRef || null;
+
   const copySummary = async () => {
-    if (!orderRef) return;
+    if (!completedOrder) return;
     try {
-      await navigator.clipboard.writeText(buildOrderSummaryText(orderRef));
+      const text = [
+        `NEVORA Order ${completedOrder.orderRef}`,
+        `Client: ${completedOrder.customerName} (${completedOrder.customerPhone})`,
+        `Delivery: ${completedOrder.deliveryZoneLabel}`,
+        completedOrder.deliveryAddress ? `Address: ${completedOrder.deliveryAddress}` : null,
+        '',
+        'Items:',
+        ...completedOrder.items.map(
+          (i) => `• ${i.name} (${i.variant}) × ${i.quantity} — ${formatNaira(i.unitPrice * i.quantity)}`
+        ),
+        '',
+        completedOrder.giftWrap
+          ? `Gift Wrapping: Complimentary${
+              completedOrder.giftNote ? ` — Note: "${completedOrder.giftNote}"` : ''
+            }`
+          : null,
+        `Delivery Fee: ${
+          completedOrder.shippingFee === 0
+            ? 'Complimentary'
+            : formatNaira(completedOrder.shippingFee)
+        }`,
+        `Total: ${formatNaira(completedOrder.total)}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      await navigator.clipboard.writeText(text);
       setCopiedSummary(true);
       setTimeout(() => setCopiedSummary(false), 2000);
     } catch {
@@ -142,8 +175,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const cleanWaNumber = settings.whatsappNumber.replace(/[^\d]/g, '');
   const whatsappDirectUrl =
-    orderRef && cleanWaNumber
-      ? `https://wa.me/${cleanWaNumber}?text=${encodeURIComponent(buildOrderSummaryText(orderRef))}`
+    completedOrder && cleanWaNumber
+      ? `https://wa.me/${cleanWaNumber}?text=${encodeURIComponent(
+          `Hello NEVORA! I just placed order ${completedOrder.orderRef} (${formatNaira(
+            completedOrder.total
+          )}) for ${completedOrder.customerName}.`
+        )}`
       : null;
 
   return (
@@ -177,33 +214,51 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           </div>
         </div>
 
-        {orderRef ? (
+        {completedOrder ? (
           <div className="p-8 sm:p-14 text-center max-w-xl mx-auto">
             <div className="mx-auto w-12 h-12 border border-gold-500 flex items-center justify-center text-gold-600 mb-6">
               <Check className="w-6 h-6 stroke-[1.5]" />
             </div>
             <p className="text-[10px] uppercase tracking-[0.24em] text-gold-600">
-              Order Reference · {orderRef}
+              Order Reference · {completedOrder.orderRef}
             </p>
             <h2 className="mt-2 font-serif text-4xl text-obsidian font-normal">
-              Thank you, {fullName.split(' ')[0] || 'dear client'}.
+              {completedOrder.paymentStatus === 'paid'
+                ? 'Payment Confirmed.'
+                : `Thank you, ${completedOrder.customerName.split(' ')[0] || 'dear client'}.`}
             </h2>
             <p className="mt-3 text-sm text-stone-600 leading-relaxed">
-              {paymentMethod === 'whatsapp'
-                ? 'Your order has been logged with our Lagos studio. Send or copy your order summary below to finalize directly with our WhatsApp concierge (@nevora.ng).'
-                : 'Your order has been recorded and is being thoughtfully prepared at our Lagos studio. You will receive payment and courier updates shortly.'}
+              {completedOrder.paymentStatus === 'paid'
+                ? 'Your Paystack payment has been verified and your order is confirmed at our Lagos studio. You can track dispatch anytime using your order reference.'
+                : completedOrder.paymentMethod === 'whatsapp'
+                ? 'Your order is reserved in our studio system. Send or copy your order summary below to finalize directly with our WhatsApp concierge (@nevora.ng).'
+                : 'Your order is reserved in our studio system (payment pending). Our Lagos concierge will reach out with bank transfer / payment confirmation details, or you can track it anytime using your reference.'}
             </p>
 
             <div className="mt-7 p-5 bg-stone-50 border border-stone-200 text-left text-xs text-stone-700 space-y-2">
               <div className="flex justify-between">
-                <span className="text-stone-500">Delivery Method</span>
-                <span className="text-obsidian font-medium">{selectedZone.label}</span>
+                <span className="text-stone-500">Payment Status</span>
+                <span
+                  className={`uppercase tracking-[0.14em] font-medium ${
+                    completedOrder.paymentStatus === 'paid' ? 'text-emerald-700' : 'text-gold-700'
+                  }`}
+                >
+                  {completedOrder.paymentStatus}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-stone-500">Estimated Arrival</span>
-                <span>{selectedZone.eta}</span>
+                <span className="text-stone-500">Delivery Method</span>
+                <span className="text-obsidian font-medium">
+                  {completedOrder.deliveryZoneLabel}
+                </span>
               </div>
-              {giftWrap && (
+              {completedOrder.deliveryAddress && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-stone-500 shrink-0">Address</span>
+                  <span className="text-right">{completedOrder.deliveryAddress}</span>
+                </div>
+              )}
+              {completedOrder.giftWrap && (
                 <div className="flex justify-between">
                   <span className="text-stone-500">Presentation</span>
                   <span className="text-gold-600">Complimentary Satin Gift Wrap</span>
@@ -211,7 +266,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               )}
               <div className="flex justify-between pt-2 border-t border-stone-200 text-sm">
                 <span className="text-obsidian font-medium">Total</span>
-                <span className="text-obsidian font-medium">{formatNaira(total)}</span>
+                <span className="text-obsidian font-medium">
+                  {formatNaira(completedOrder.total)}
+                </span>
               </div>
             </div>
 
@@ -227,16 +284,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <span>Open WhatsApp</span>
                 </a>
               )}
-              {paymentMethod === 'whatsapp' && (
-                <button
-                  type="button"
-                  onClick={copySummary}
-                  className="px-6 py-3 border border-obsidian text-obsidian text-[11px] uppercase tracking-[0.2em] hover:bg-stone-100 transition-colors inline-flex items-center justify-center gap-2"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>{copiedSummary ? 'Summary Copied' : 'Copy Order Summary'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={copySummary}
+                className="px-6 py-3 border border-obsidian text-obsidian text-[11px] uppercase tracking-[0.2em] hover:bg-stone-100 transition-colors inline-flex items-center justify-center gap-2"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{copiedSummary ? 'Summary Copied' : 'Copy Order Summary'}</span>
+              </button>
               <button
                 type="button"
                 onClick={handleDone}

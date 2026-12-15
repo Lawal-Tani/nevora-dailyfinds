@@ -73,6 +73,18 @@ export interface BackendHealth {
   blobConfigured: boolean;
   adminConfigured: boolean;
   emailConfigured: boolean;
+  paystackConfigured: boolean;
+}
+
+export interface ProductReview {
+  id: string;
+  productId: string;
+  productName?: string;
+  reviewerName: string;
+  reviewerLocation: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
 }
 
 export interface EmailContact {
@@ -154,6 +166,7 @@ export async function getBackendHealth(forceRefresh = false): Promise<BackendHea
         blobConfigured: Boolean(data.blobConfigured),
         adminConfigured: Boolean(data.adminConfigured),
         emailConfigured: Boolean(data.emailConfigured),
+        paystackConfigured: Boolean(data.paystackConfigured),
       };
       return cachedHealth;
     }
@@ -165,6 +178,7 @@ export async function getBackendHealth(forceRefresh = false): Promise<BackendHea
     blobConfigured: false,
     adminConfigured: false,
     emailConfigured: false,
+    paystackConfigured: false,
   };
   return cachedHealth;
 }
@@ -194,6 +208,7 @@ const LS_INQUIRIES = 'nevora_demo_inquiries_v1';
 const LS_SETTINGS = 'nevora_demo_settings_v1';
 const LS_NEWSLETTER = 'nevora_demo_newsletter_v1';
 const LS_CAMPAIGNS = 'nevora_demo_campaigns_v1';
+const LS_REVIEWS = 'nevora_demo_reviews_v1';
 
 function readLS<T>(key: string, fallback: T): T {
   try {
@@ -220,6 +235,7 @@ export async function checkAdminStatus(): Promise<{
   authenticated: boolean;
   blobConfigured: boolean;
   adminConfigured: boolean;
+  paystackConfigured: boolean;
 }> {
   const health = await getBackendHealth();
   if (!health.configured) {
@@ -228,6 +244,7 @@ export async function checkAdminStatus(): Promise<{
       authenticated: true,
       blobConfigured: false,
       adminConfigured: false,
+      paystackConfigured: false,
     };
   }
 
@@ -238,6 +255,7 @@ export async function checkAdminStatus(): Promise<{
       authenticated: Boolean(data.authenticated),
       blobConfigured: health.blobConfigured,
       adminConfigured: Boolean(data.configured),
+      paystackConfigured: health.paystackConfigured,
     };
   } catch {
     return {
@@ -245,6 +263,7 @@ export async function checkAdminStatus(): Promise<{
       authenticated: false,
       blobConfigured: health.blobConfigured,
       adminConfigured: health.adminConfigured,
+      paystackConfigured: health.paystackConfigured,
     };
   }
 }
@@ -390,7 +409,76 @@ export async function submitOrder(
   };
   const existing = readLS<StoreOrder[]>(LS_ORDERS, []);
   writeLS(LS_ORDERS, [order, ...existing]);
+
+  // Update demo inventory & sold counts immediately
+  const existingProducts = readLS<Product[]>(LS_PRODUCTS, PRODUCTS);
+  const updatedProducts = existingProducts.map((p) => {
+    const bought = payload.items
+      .filter((i) => i.productId === p.id)
+      .reduce((sum, i) => sum + i.quantity, 0);
+    if (bought <= 0) return p;
+    const nextStock =
+      typeof p.stockCount === 'number' ? Math.max(0, p.stockCount - bought) : p.stockCount;
+    return {
+      ...p,
+      soldCount: (p.soldCount ?? 0) + bought,
+      stockCount: nextStock,
+      inStock: nextStock === 0 ? false : p.inStock,
+    };
+  });
+  writeLS(LS_PRODUCTS, updatedProducts);
+
   return order;
+}
+
+export async function initializePaystackOrder(
+  payload: Omit<StoreOrder, 'id' | 'createdAt' | 'paymentStatus' | 'fulfillmentStatus'>
+): Promise<{ mode: 'paystack' | 'manual'; authorizationUrl?: string; order: StoreOrder }> {
+  const health = await getBackendHealth();
+  if (health.configured) {
+    return apiJson('/api/paystack', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        callbackUrl: window.location.origin,
+      }),
+    });
+  }
+
+  const order = await submitOrder({ ...payload, paymentMethod: 'paystack' });
+  return { mode: 'manual', order };
+}
+
+export async function verifyPaystackOrder(
+  reference: string
+): Promise<{ verified: boolean; order: StoreOrder }> {
+  return apiJson(`/api/paystack?reference=${encodeURIComponent(reference)}`);
+}
+
+export async function trackOrder(orderRef: string, email: string): Promise<StoreOrder> {
+  const cleanRef = orderRef.trim().toUpperCase();
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanRef || !cleanEmail) {
+    throw new Error('Enter both your order reference and email address.');
+  }
+
+  const health = await getBackendHealth();
+  if (health.configured) {
+    const data = await apiJson<{ order: StoreOrder }>(
+      `/api/orders?ref=${encodeURIComponent(cleanRef)}&email=${encodeURIComponent(cleanEmail)}`
+    );
+    return data.order;
+  }
+
+  const orders = readLS<StoreOrder[]>(LS_ORDERS, []);
+  const found = orders.find(
+    (o) =>
+      o.orderRef.toUpperCase() === cleanRef && o.customerEmail.toLowerCase() === cleanEmail
+  );
+  if (!found) {
+    throw new Error('No order found matching that reference number and email address.');
+  }
+  return found;
 }
 
 export async function fetchOrders(): Promise<StoreOrder[]> {
@@ -662,4 +750,87 @@ export async function sendEmailCampaign(
   const existing = readLS<EmailCampaign[]>(LS_CAMPAIGNS, []);
   writeLS(LS_CAMPAIGNS, [campaign, ...existing]);
   return { deliveredViaResend: false, campaign };
+}
+
+// ============================================================================
+// Live Product Reviews API
+// ============================================================================
+export async function fetchProductReviews(productId: string): Promise<ProductReview[]> {
+  const health = await getBackendHealth();
+  if (health.configured) {
+    const data = await apiJson<{ reviews: ProductReview[] }>(
+      `/api/reviews?productId=${encodeURIComponent(productId)}`
+    );
+    return data.reviews || [];
+  }
+
+  const all = readLS<ProductReview[]>(LS_REVIEWS, []);
+  return all.filter((r) => r.productId === productId);
+}
+
+export async function submitProductReview(payload: {
+  productId: string;
+  reviewerName: string;
+  reviewerLocation: string;
+  rating: number;
+  comment: string;
+}): Promise<{ review: ProductReview; stats: { rating: number; reviewCount: number } }> {
+  const health = await getBackendHealth();
+  if (health.configured) {
+    return apiJson('/api/reviews', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  const review: ProductReview = {
+    id: `rev-${Date.now()}`,
+    productId: payload.productId,
+    reviewerName: payload.reviewerName,
+    reviewerLocation: payload.reviewerLocation || 'Lagos, Nigeria',
+    rating: payload.rating,
+    comment: payload.comment,
+    createdAt: new Date().toISOString(),
+  };
+  const all = readLS<ProductReview[]>(LS_REVIEWS, []);
+  const next = [review, ...all];
+  writeLS(LS_REVIEWS, next);
+
+  const forProduct = next.filter((r) => r.productId === payload.productId);
+  const avg =
+    Math.round(
+      (forProduct.reduce((sum, r) => sum + r.rating, 0) / Math.max(1, forProduct.length)) * 10
+    ) / 10;
+
+  const existingProducts = readLS<Product[]>(LS_PRODUCTS, PRODUCTS);
+  writeLS(
+    LS_PRODUCTS,
+    existingProducts.map((p) =>
+      p.id === payload.productId ? { ...p, rating: avg, reviewCount: forProduct.length } : p
+    )
+  );
+
+  return { review, stats: { rating: avg, reviewCount: forProduct.length } };
+}
+
+export async function fetchAllReviews(): Promise<ProductReview[]> {
+  const health = await getBackendHealth();
+  if (health.configured) {
+    const data = await apiJson<{ reviews: ProductReview[] }>('/api/reviews');
+    return data.reviews || [];
+  }
+  return readLS<ProductReview[]>(LS_REVIEWS, []);
+}
+
+export async function deleteProductReview(id: string): Promise<void> {
+  const health = await getBackendHealth();
+  if (health.configured) {
+    await apiJson(`/api/reviews?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    return;
+  }
+  const all = readLS<ProductReview[]>(LS_REVIEWS, []);
+  writeLS(
+    LS_REVIEWS,
+    all.filter((r) => r.id !== id)
+  );
 }
