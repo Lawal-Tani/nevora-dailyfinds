@@ -6,6 +6,7 @@ interface ProductCardProps {
   product: Product;
   isSaved: boolean;
   onInspect: (product: Product) => void;
+  onReview?: (product: Product) => void;
   onToggleSave: (productId: string) => void;
   onQuickAdd: (product: Product, variant?: string) => void;
 }
@@ -14,6 +15,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   product,
   isSaved,
   onInspect,
+  onReview,
   onToggleSave,
   onQuickAdd,
 }) => {
@@ -28,9 +30,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     (product.variants.length === 1 && product.variants[0].toLowerCase() !== 'standard');
   const isDiscounted = Boolean(product.compareAtPrice && product.compareAtPrice > product.price);
   const soldOut = product.inStock === false;
-  const rating = Math.min(5, Math.max(0, Number(product.rating ?? 4.9)));
-  const filledStars = Math.round(rating);
   const reviewCount = Number(product.reviewCount ?? 0);
+  const rating = reviewCount > 0 ? Math.min(5, Math.max(0, Number(product.rating ?? 0))) : 0;
+  const filledStars = Math.round(rating);
   const soldCount = Number(product.soldCount ?? 0);
   const showLowStock =
     !soldOut &&
@@ -144,13 +146,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </p>
           )}
 
-          {/* Row 4: 5-Star Rating + Positive % / Review Count */}
+          {/* Row 4: Customer-Driven 5-Star Rating + Review Action */}
           <button
             type="button"
-            onClick={() => onInspect(product)}
-            className="mt-1.5 flex items-center gap-1.5 text-left"
+            onClick={() => (onReview ? onReview(product) : onInspect(product))}
+            className="mt-1.5 flex items-center gap-1.5 text-left group/rev"
+            title="Read or write a customer review"
           >
-            <span className="inline-flex items-center gap-0.5" aria-label={`${rating} out of 5 stars`}>
+            <span className="inline-flex items-center gap-0.5" aria-label={reviewCount > 0 ? `${rating} out of 5 stars` : 'No reviews yet'}>
               {[1, 2, 3, 4, 5].map((idx) => (
                 <Star
                   key={idx}
@@ -163,17 +166,19 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               ))}
             </span>
 
-            {rating >= 4.9 && reviewCount > 0 ? (
-              <span className="text-[10.5px] sm:text-[11px] text-gold-600 font-medium">
-                {positivePercent}% positive
-              </span>
-            ) : reviewCount > 0 ? (
-              <span className="text-[10.5px] sm:text-[11px] text-stone-500">
-                {reviewCount}
-              </span>
+            {reviewCount > 0 ? (
+              rating >= 4.8 ? (
+                <span className="text-[10.5px] sm:text-[11px] text-gold-600 font-medium">
+                  {positivePercent}% positive ({reviewCount})
+                </span>
+              ) : (
+                <span className="text-[10.5px] sm:text-[11px] text-stone-600">
+                  {rating.toFixed(1)} ({reviewCount})
+                </span>
+              )
             ) : (
-              <span className="text-[10.5px] sm:text-[11px] text-stone-500">
-                {rating.toFixed(1)}
+              <span className="text-[10.5px] sm:text-[11px] text-stone-400 group-hover/rev:text-gold-600 transition-colors">
+                Rate &amp; review
               </span>
             )}
           </button>

@@ -10,6 +10,7 @@ import {
 interface ProductModalProps {
   product: Product | null;
   isSaved: boolean;
+  openReviewDirectly?: boolean;
   onClose: () => void;
   onToggleSave: (productId: string) => void;
   onAddToBag: (product: Product, variant: string, quantity: number) => void;
@@ -19,6 +20,7 @@ interface ProductModalProps {
 export const ProductModal: React.FC<ProductModalProps> = ({
   product,
   isSaved,
+  openReviewDirectly = false,
   onClose,
   onToggleSave,
   onAddToBag,
@@ -44,7 +46,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setSelectedVariant(product.variants[0]);
       setQuantity(1);
       setJustAdded(false);
-      setShowReviewForm(false);
+      setShowReviewForm(openReviewDirectly);
       setReviewNotice(null);
       setLoadingReviews(true);
       fetchProductReviews(product.id)
@@ -52,7 +54,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
         .catch(() => setReviews([]))
         .finally(() => setLoadingReviews(false));
     }
-  }, [product]);
+  }, [product, openReviewDirectly]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -165,26 +167,36 @@ export const ProductModal: React.FC<ProductModalProps> = ({
 
             {/* Rating, Sold Count & Low Stock Indicator */}
             <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
-              <span className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setShowReviewForm(true)}
+                className="inline-flex items-center gap-1 hover:text-gold-600 transition-colors"
+              >
                 <span className="inline-flex items-center gap-0.5">
                   {[1, 2, 3, 4, 5].map((i) => (
                     <Star
                       key={i}
                       className={`w-3.5 h-3.5 ${
-                        i <= Math.round(product.rating ?? 4.9)
+                        (product.reviewCount ?? 0) > 0 && i <= Math.round(product.rating ?? 0)
                           ? 'fill-obsidian text-obsidian'
                           : 'text-stone-300'
                       }`}
                     />
                   ))}
                 </span>
-                <span className="font-medium text-obsidian ml-1">
-                  {(product.rating ?? 4.9).toFixed(1)}
-                </span>
-                {Boolean(product.reviewCount) && (
-                  <span className="text-stone-500">({product.reviewCount} reviews)</span>
+                {(product.reviewCount ?? 0) > 0 ? (
+                  <>
+                    <span className="font-medium text-obsidian ml-1">
+                      {Number(product.rating ?? 0).toFixed(1)}
+                    </span>
+                    <span className="text-stone-500">({product.reviewCount} reviews)</span>
+                  </>
+                ) : (
+                  <span className="text-stone-500 ml-1 underline underline-offset-4">
+                    No reviews yet — Rate now
+                  </span>
                 )}
-              </span>
+              </button>
 
               {Boolean(product.soldCount) && (
                 <>

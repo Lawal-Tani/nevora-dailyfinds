@@ -77,7 +77,7 @@ const EMPTY_PRODUCT: Product = {
   dimensions: '',
   dispatchNote: 'Same-day Lagos Island delivery available',
   tag: '',
-  rating: 4.9,
+  rating: 0,
   reviewCount: 0,
   soldCount: 0,
   stockCount: 10,
@@ -1593,15 +1593,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
-              {/* Social Proof, Ratings & Stock Scarcity (Shown on Product Card) */}
+              {/* Inventory Control + Read-Only Customer Stats */}
               <div className="p-4 bg-porcelain border border-stone-200 space-y-3">
-                <p className="text-[10px] uppercase tracking-[0.18em] text-stone-600 font-medium">
-                  Card Ratings, Sales &amp; Low-Stock Counter
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-[0.14em] text-stone-500 mb-1">
-                      Stock Left
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="sm:w-1/2">
+                    <label className="block text-[10px] uppercase tracking-[0.16em] text-stone-500 mb-1.5">
+                      Stock Left (Shows &ldquo;Only X left&rdquo; when 1–12)
                     </label>
                     <input
                       type="number"
@@ -1613,67 +1610,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           stockCount: e.target.value ? Number(e.target.value) : undefined,
                         })
                       }
-                      placeholder="e.g. 7"
+                      placeholder="e.g. 10 (leave blank for unlimited)"
                       className="w-full bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-[0.14em] text-stone-500 mb-1">
-                      Sold Count
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={editingProduct.soldCount ?? 0}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          soldCount: Number(e.target.value) || 0,
-                        })
-                      }
-                      className="w-full bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-[0.14em] text-stone-500 mb-1">
-                      Rating (1–5)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={5}
-                      step={0.1}
-                      value={editingProduct.rating ?? 4.9}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          rating: Math.min(5, Math.max(1, Number(e.target.value) || 4.9)),
-                        })
-                      }
-                      className="w-full bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-[0.14em] text-stone-500 mb-1">
-                      Reviews
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={editingProduct.reviewCount ?? 0}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          reviewCount: Number(e.target.value) || 0,
-                        })
-                      }
-                      className="w-full bg-alabaster border border-stone-300 px-3 py-2 text-xs text-obsidian"
-                    />
+                  <div className="sm:w-1/2 text-xs text-stone-500 sm:pl-4 sm:border-l border-stone-200 space-y-1">
+                    <p className="text-[10px] uppercase tracking-[0.16em] text-stone-400">
+                      Customer-Driven Stats (Live)
+                    </p>
+                    <p>
+                      <span className="text-obsidian font-medium">
+                        {editingProduct.soldCount ?? 0}
+                      </span>{' '}
+                      sold ·{' '}
+                      <span className="text-obsidian font-medium">
+                        {(editingProduct.reviewCount ?? 0) > 0
+                          ? `${Number(editingProduct.rating ?? 0).toFixed(1)}★ (${editingProduct.reviewCount})`
+                          : 'No reviews yet'}
+                      </span>
+                    </p>
+                    <p className="text-[10px] text-stone-400">
+                      Ratings &amp; sales update automatically from customer reviews and orders.
+                    </p>
                   </div>
                 </div>
-                <p className="text-[10px] text-stone-400">
-                  Tip: Setting Stock Left to 1–12 displays &ldquo;ONLY X LEFT&rdquo; on the card.
-                </p>
               </div>
 
               <div>

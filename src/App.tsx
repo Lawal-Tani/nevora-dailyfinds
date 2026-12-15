@@ -70,6 +70,7 @@ export default function App() {
   const [priceBand, setPriceBand] = useState<PriceBand>('all');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [openReviewDirectly, setOpenReviewDirectly] = useState(false);
   const [cartItems, setCartItems] = useState<CartItem[]>(() => {
     try {
       const raw = localStorage.getItem('nevora_bag_v1');
@@ -545,7 +546,14 @@ export default function App() {
                   key={product.id}
                   product={product}
                   isSaved={savedIds.includes(product.id)}
-                  onInspect={(p) => setSelectedProduct(p)}
+                  onInspect={(p) => {
+                    setOpenReviewDirectly(false);
+                    setSelectedProduct(p);
+                  }}
+                  onReview={(p) => {
+                    setOpenReviewDirectly(true);
+                    setSelectedProduct(p);
+                  }}
                   onToggleSave={handleToggleSave}
                   onQuickAdd={(p, v) => handleAddToBag(p, v)}
                 />
@@ -880,7 +888,14 @@ export default function App() {
                         key={product.id}
                         product={product}
                         isSaved={savedIds.includes(product.id)}
-                        onInspect={(p) => setSelectedProduct(p)}
+                        onInspect={(p) => {
+                          setOpenReviewDirectly(false);
+                          setSelectedProduct(p);
+                        }}
+                        onReview={(p) => {
+                          setOpenReviewDirectly(true);
+                          setSelectedProduct(p);
+                        }}
                         onToggleSave={handleToggleSave}
                         onQuickAdd={(p, v) => handleAddToBag(p, v)}
                       />
@@ -1259,7 +1274,11 @@ export default function App() {
       <ProductModal
         product={selectedProduct}
         isSaved={selectedProduct ? savedIds.includes(selectedProduct.id) : false}
-        onClose={() => setSelectedProduct(null)}
+        openReviewDirectly={openReviewDirectly}
+        onClose={() => {
+          setOpenReviewDirectly(false);
+          setSelectedProduct(null);
+        }}
         onToggleSave={handleToggleSave}
         onAddToBag={handleAddToBag}
         onProductStatsUpdated={(productId, rating, reviewCount) => {

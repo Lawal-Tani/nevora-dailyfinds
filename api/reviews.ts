@@ -18,12 +18,12 @@ function mapReview(r: Record<string, unknown>) {
 async function recalculateProductStats(productId: string) {
   const sql = getSql();
   const agg = await sql`
-    SELECT COUNT(*)::int AS cnt, COALESCE(ROUND(AVG(rating)::numeric, 1), 4.9) AS avg_rating
+    SELECT COUNT(*)::int AS cnt, COALESCE(ROUND(AVG(rating)::numeric, 1), 0) AS avg_rating
     FROM product_reviews
     WHERE product_id = ${productId}
   `;
   const cnt = Number(agg[0]?.cnt || 0);
-  const avg = cnt > 0 ? Number(agg[0]?.avg_rating || 4.9) : 4.9;
+  const avg = cnt > 0 ? Number(agg[0]?.avg_rating || 0) : 0;
 
   await sql`
     UPDATE products
